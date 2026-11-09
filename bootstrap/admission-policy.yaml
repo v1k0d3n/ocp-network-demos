@@ -1,0 +1,75 @@
+# Guardrail for the lab-runner ServiceAccount (ValidatingAdmissionPolicy, GA in
+# Kubernetes 1.30 / OpenShift 4.17+). Applies ONLY to requests made by
+# system:serviceaccount:lab-system:lab-runner; nobody else is affected.
+#
+#  1. Everything it creates or updates must carry ocp-network-demos/managed=true.
+#  2. It may only update or delete objects that already carry that label, so it
+#     can never modify the cluster's own (non-lab) networks, policies or VMs.
+#  3. Namespaces it creates must be named lab-*; namespaced writes (and pod exec)
+#     are confined to lab-* namespaces plus the two system namespaces where
+#     FRR-K8s and MetalLB require their CRs to live.
+#  4. Console QuickStarts it creates must be named lab-* (they're cluster-wide and
+#     visible to every console user).
+#
+# TODO: restrict NodeNetworkConfigurationPolicy content (e.g. only interfaces
+# named lab-* or on an allowlist from the environment profile).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ocp-network-demos-lab-runner
+  labels:
+    ocp-network-demos/managed: "true"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: ["*"]
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CONNECT]
+        resources: ["pods/exec"]
+    excludeResourceRules:
+      # oc whoami / oc auth can-i create review objects; those are not lab objects
+      - apiGroups: [authentication.k8s.io, authorization.k8s.io]
+        apiVersions: ["*"]
+        operations: ["*"]
+        resources: ["*"]
+  matchConditions:
+    - name: only-the-lab-runner
+      expression: "request.userInfo.username == 'system:serviceaccount:lab-system:lab-runner'"
+  validations:
+    - expression: >-
+        !(request.operation in ['CREATE', 'UPDATE']) ||
+        (has(object.metadata.labels) &&
+         'ocp-network-demos/managed' in object.metadata.labels &&
+         object.metadata.labels['ocp-network-demos/managed'] == 'true')
+      message: "lab-runner may only create or update objects labeled ocp-network-demos/managed=true"
+    - expression: >-
+        !(request.operation in ['UPDATE', 'DELETE']) ||
+        (has(oldObject.metadata.labels) &&
+         'ocp-network-demos/managed' in oldObject.metadata.labels &&
+         oldObject.metadata.labels['ocp-network-demos/managed'] == 'true')
+      message: "lab-runner may only modify or delete objects that are already lab-owned"
+    - expression: >-
+        request.resource.resource == 'namespaces'
+          ? request.name.startsWith('lab-')
+          : (request.namespace == '' ||
+             request.namespace.startsWith('lab-') ||
+             request.namespace in ['openshift-frr-k8s', 'metallb-system'])
+      message: "lab-runner is confined to lab-* namespaces (plus openshift-frr-k8s and metallb-system)"
+    - expression: >-
+        request.resource.resource != 'consolequickstarts' || request.name.startsWith('lab-')
+      message: "lab-runner may only manage console QuickStarts named lab-*"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ocp-network-demos-lab-runner
+  labels:
+    ocp-network-demos/managed: "true"
+spec:
+  policyName: ocp-network-demos-lab-runner
+  validationActions: [Deny]

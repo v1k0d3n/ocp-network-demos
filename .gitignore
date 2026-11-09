@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------------------
+# This repository is treated as PUBLIC. Nothing environment-specific belongs
+# in Git. See CONTRIBUTING.md -> "Public-repo rules".
+# ---------------------------------------------------------------------------
+
+# Environment profiles: only the documentation-safe example is tracked.
+envs/*
+!envs/README.md
+!envs/example.env
+
+# Rendered output (contains your environment's values once rendered)
+out/
+
+# Credentials of any kind
+*.kubeconfig
+kubeconfig*
+*token*
+!**/*token*.md
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+pull-secret*
+*.pullsecret
+.env
+.env.*
+auth/
+
+# Local tooling
+.vscode/
+.idea/
+.DS_Store
+__pycache__/
+*.swp

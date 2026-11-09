@@ -1,0 +1,84 @@
+# Guided walkthrough: run with `labs learn c21-udn-tenant-isolation` after deploying.
+# Each step: title, text, optional predict (asked before running), run (read-only
+# shell; may use lib/verify.sh helpers), notice (what to take away).
+title: "Tenant isolation with primary UDNs, step by step"
+intro: |
+  Two tenants, one subnet, zero shared paths. Before each command you'll be
+  asked to predict the result; guess first, then press Enter.
+steps:
+  - title: "Two networks, one subnet"
+    text: |
+      Each tenant namespace has its own primary UserDefinedNetwork.
+    run: |
+      oc get userdefinednetwork -A -l ocp-network-demos/lab=c21-udn-tenant-isolation \
+        -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,TOPOLOGY:.spec.topology,ROLE:.spec.layer2.role,SUBNETS:.spec.layer2.subnets
+    notice: |
+      Same name, same subnet (${C21_TENANT_SUBNET}), different namespaces. A UDN
+      is namespaced, so each tenant owns its network the way it owns its pods.
+
+  - title: "Every pod has two interfaces"
+    predict: "Does a pod on a primary UDN still have an address on the cluster default network?"
+    run: |
+      oc get pod server -n lab-c21-tenant-a -o json \
+        | yq -p json -r '.metadata.annotations["k8s.v1.cni.cncf.io/network-status"] | from_yaml
+            | .[] | .interface + "  " + (.ips | join(", ")) + "  default=" + ((.default // false) | tostring)'
+    notice: |
+      Yes. eth0 stays on the cluster default network for kubelet health probes
+      and DNS, but ovn-udn1 (the tenant network) holds the default route. All
+      workload traffic uses the tenant network.
+
+  - title: "Overlapping addresses"
+    predict: "Can a pod in tenant-a have exactly the same IP as a pod in tenant-b?"
+    run: |
+      for ns in lab-c21-tenant-a lab-c21-tenant-b; do
+        for p in client server; do
+          printf '%-18s %-7s %s\n' "$ns" "$p" "$(primary_udn_ip "$ns" "$p")"
+        done
+      done
+    notice: |
+      Each network allocates addresses independently, so duplicates are normal
+      and harmless (on a fresh deploy the two clients usually match). This is
+      what lets teams bring their own addressing.
+
+  - title: "Inside a tenant, everything works"
+    text: |
+      The client calls the Service by its DNS name.
+    run: |
+      oc exec -n lab-c21-tenant-a client -- curl -s --max-time 5 http://web:8080/
+    notice: |
+      Pod-to-pod traffic, Services and DNS names all work as usual inside the
+      tenant.
+
+  - title: "Cross the line by pod IP"
+    predict: "From tenant-a's client, what comes back from tenant-b's server IP?"
+    run: |
+      ip_b="$(primary_udn_ip lab-c21-tenant-b server)"
+      echo "tenant-b server is $ip_b"
+      body="$(http_body lab-c21-tenant-a client "http://$ip_b:8080/")"
+      echo "tenant-a client got: ${body:-no response}"
+    notice: |
+      Never "tenant-b". From inside tenant-a, that address means whatever it
+      means on tenant-a's own network: nobody, or one of tenant-a's own pods.
+      There is no route between the two networks to block.
+
+  - title: "Cross the line by Service IP"
+    predict: |
+      Service IPs come from one cluster-wide range. Can tenant-a reach
+      tenant-b's Service?
+    run: |
+      svc_b="$(cluster_ip lab-c21-tenant-b web)"
+      echo "tenant-b Service is $svc_b"
+      if http_get lab-c21-tenant-a client "http://$svc_b:8080/" 2>/dev/null; then echo "reachable"; else echo "not reachable (timed out)"; fi
+    notice: |
+      Not reachable. OVN-Kubernetes programs a Service's load balancer only on
+      the networks of the namespaces that own it.
+
+  - title: "Where is the firewall rule?"
+    predict: "How many NetworkPolicies make this isolation happen?"
+    run: |
+      oc get networkpolicy -n lab-c21-tenant-a 2>&1
+      oc get networkpolicy -n lab-c21-tenant-b 2>&1
+    notice: |
+      None. Isolation is a property of the network, not a rule someone might
+      forget to write. NetworkPolicy is still available for segmentation
+      inside a tenant (catalog C-22).

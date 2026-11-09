@@ -1,0 +1,27 @@
+# Address ranges that may appear in committed files.
+# Everything else (including RFC 1918 private ranges) is rejected by
+# hack/public_safety_check.py so that no real lab addressing is ever committed.
+#
+# Documentation ranges (RFC 5737 / RFC 3849)
+cidr 192.0.2.0/24
+cidr 198.51.100.0/24
+cidr 203.0.113.0/24
+cidr 2001:db8::/32
+# Loopback, unspecified, link-local, netmasks
+cidr 127.0.0.0/8
+cidr 0.0.0.0/32
+cidr ::1/128
+cidr ::/128
+cidr fe80::/10
+cidr 169.254.0.0/16
+cidr 255.0.0.0/8
+# Well-known OpenShift / OVN-Kubernetes defaults (public product defaults, not lab data)
+cidr 10.128.0.0/14
+cidr 172.30.0.0/16
+cidr 100.64.0.0/16
+cidr 100.88.0.0/16
+cidr fd69::/16
+cidr fd97::/64
+cidr fd98::/64
+# Well-known Kubernetes DNS suffix
+domain cluster.local

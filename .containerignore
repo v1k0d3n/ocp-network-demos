@@ -1,0 +1,6 @@
+.git
+.github
+out
+envs/*
+!envs/example.env
+!envs/README.md

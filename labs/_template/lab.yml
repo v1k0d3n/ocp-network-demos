@@ -1,0 +1,33 @@
+# Lab metadata - the single source of truth for menus, pre-flight and rendering.
+# See docs/lab-contract.md for every field.
+# Start from the lab's pattern in docs/patterns.md: copy its variables (same names
+# and defaults) and keep its status in the pattern index current.
+id: __LAB_ID__
+title: "One-line title shown in menus"
+summary: >-
+  Two or three sentences: the ask (and who asks it), and what this lab builds to answer it.
+bucket: common            # common | advanced | challenge
+catalog: []               # use-case catalog IDs, e.g. [C-02, C-05]
+topology: sno             # sno | multi-node | hardware
+fabric: none              # none | router | evpn
+requires:
+  min_ocp: "4.18"
+  min_nodes: 1
+  operators: []           # CSV name prefixes, e.g. [kubernetes-nmstate-operator]
+  components: []          # e.g. [frr-route-advertisements, fabric-router]
+variables:
+  # Prefix lab variables with a short lab code (e.g. C02_) to avoid collisions.
+  # Defaults must be documentation-safe values (see CONTRIBUTING.md).
+  - name: XX_EXAMPLE_SUBNET
+    default: 198.51.100.0/24
+    description: Example variable
+stages:
+  # Applied in order. Each stage is a kustomize directory. `wait` entries are
+  # passed to `oc wait` and may use ${VARIABLES}. `explain` is shown after the
+  # stage succeeds (and between stages with `labs deploy <id> --step`): say what
+  # was just built and what the learner should look at.
+  - path: stages/10-example
+    wait: []
+    explain: |
+      What this stage created, why it comes before the next one, and the one
+      command worth running to see it.

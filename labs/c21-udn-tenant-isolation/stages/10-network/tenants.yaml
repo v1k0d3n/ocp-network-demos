@@ -1,0 +1,39 @@
+# The namespace must carry the primary-UDN label at creation time, and the
+# network must exist before any pod is created (hence a separate stage).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-c21-tenant-a
+  labels:
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: UserDefinedNetwork
+metadata:
+  name: tenant-net
+  namespace: lab-c21-tenant-a
+spec:
+  topology: Layer2
+  layer2:
+    role: Primary
+    subnets:
+      - "${C21_TENANT_SUBNET}"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-c21-tenant-b
+  labels:
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: UserDefinedNetwork
+metadata:
+  name: tenant-net
+  namespace: lab-c21-tenant-b
+spec:
+  topology: Layer2
+  layer2:
+    role: Primary
+    subnets:
+      - "${C21_TENANT_SUBNET}"

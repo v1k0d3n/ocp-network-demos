@@ -1,0 +1,45 @@
+# Optional OpenShift console QuickStart. Applied by `labs deploy` after the last
+# stage and removed by `labs destroy`; learners open it from ? (Help) > Quick Starts.
+# Delete this file if the lab doesn't need one.
+#
+# Rules:
+#   - metadata.name must be lab-<lab id> (the admission guardrail enforces lab-*).
+#   - Text is console Markdown; ```...```{{copy}} adds a copy button.
+#   - Only ${UPPER_SNAKE} lab variables may use a dollar sign anywhere in this file.
+#   - Keep commands read-only and use documentation values only.
+#   - The console treats Yes as success and No as failure, so phrase every
+#     review question so the expected answer is Yes.
+#   - Commands must survive copy/paste from the console: no backslash escapes
+#     and no {{ }} templates. To read an annotation or other dotted key, use
+#     `-o json | jq '.metadata.annotations["example.io/key"]'`, not jsonpath.
+apiVersion: console.openshift.io/v1
+kind: ConsoleQuickStart
+metadata:
+  name: lab-__LAB_ID__
+spec:
+  displayName: "Networking lab: one-line title"
+  durationMinutes: 10
+  tags: [networking, ocp-network-demos]
+  description: >-
+    One or two sentences shown on the QuickStart card.
+  prerequisites:
+    - "The __LAB_ID__ lab is deployed (labs deploy __LAB_ID__)."
+  introduction: |-
+    What the lab built, and what the learner will discover.
+  tasks:
+    - title: Look at what was built
+      description: |-
+        1. Go to **Workloads** > **Pods** and select project **lab-__LAB_ID__**.
+        2. Or from the CLI:
+
+           ```
+           oc get all -n lab-__LAB_ID__
+           ```{{copy}}
+      review:
+        instructions: A yes/no question the learner can answer from what they see.
+        failedTaskHelp: What to check if the answer is no.
+      summary:
+        success: The one thing to take away.
+        failed: Where to look next.
+  conclusion: |-
+    Recap, then point to `labs learn __LAB_ID__` and `labs destroy __LAB_ID__`.

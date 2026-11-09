@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-runner
+  labels:
+    ocp-network-demos/managed: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lab-runner
+  template:
+    metadata:
+      labels:
+        app: lab-runner
+    spec:
+      serviceAccountName: lab-runner
+      containers:
+        - name: runner
+          image: lab-runner
+          command: ["sleep", "infinity"]
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}

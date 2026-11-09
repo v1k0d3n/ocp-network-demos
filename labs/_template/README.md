@@ -1,0 +1,54 @@
+# __LAB_ID__
+
+## The ask
+**Persona:** administrator | developer | user
+> "Quote the request in the persona's own words."
+
+## Equivalent on an on-premises hypervisor
+What they do today, if this is a parity lab. Describe it generically (virtual
+switch, VLAN-backed VM network, distributed firewall, SDN overlay); don't name
+vendor products.
+
+## What this lab builds
+Short description, then a Mermaid diagram (renders on GitHub and in most
+Markdown viewers). Use documentation addresses only.
+
+```mermaid
+flowchart LR
+  subgraph NS["namespace lab-__LAB_ID__"]
+    a(workload A) --> b(workload B)
+  end
+```
+
+Optional: a `sequenceDiagram` showing what a packet sees, when the path is the
+lesson.
+
+## Requirements
+Topology, operators, components, and profile variables (see `labs info __LAB_ID__`).
+
+## Run it
+```bash
+labs info __LAB_ID__
+labs deploy __LAB_ID__
+labs verify __LAB_ID__
+labs destroy __LAB_ID__
+```
+
+## Learn it
+```bash
+labs deploy __LAB_ID__ --step   # explanation after each stage
+labs topology __LAB_ID__        # live networks, pods and interfaces
+labs learn __LAB_ID__           # guided walkthrough (learn/walkthrough.yml)
+```
+
+## What to look at
+Commands that show the interesting state.
+
+## Talking points
+- …
+
+## Limitations and gotchas
+- …
+
+## References
+- OpenShift documentation links (docs.redhat.com only)

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-system
+  labels:
+    ocp-network-demos/managed: "true"
+---
+# Shared lab infrastructure (router VMs, "outside" client VMs, containerlab hosts)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-fabric
+  labels:
+    ocp-network-demos/managed: "true"

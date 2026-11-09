@@ -1,0 +1,108 @@
+# OpenShift console QuickStart for this lab. Applied by `labs deploy` after the
+# last stage and removed by `labs destroy`. Open it from ? (Help) > Quick Starts.
+# Rules: only lab variables may use a dollar sign; commands use no backslashes
+# or double-brace templates; every review question expects Yes.
+apiVersion: console.openshift.io/v1
+kind: ConsoleQuickStart
+metadata:
+  name: lab-c02-localnet-vlan
+spec:
+  displayName: "Networking lab: VMs on an existing VLAN (Localnet)"
+  durationMinutes: 10
+  tags: [networking, localnet, vlan, virtualization, ocp-network-demos]
+  description: >-
+    Put a VM on VLAN ${C02_VLAN_ID} of the physical network with its own static
+    address, using a Localnet network on the cluster's existing uplink.
+  prerequisites:
+    - "The c02-localnet-vlan lab is deployed (labs deploy c02-localnet-vlan)."
+  introduction: |-
+    The **c02** lab turned VLAN **${C02_VLAN_ID}** into a network called
+    **lab-c02-vlan** and attached two workloads to it in project
+    **lab-c02-vlan**: a VM at **${C02_VM_IP}** and a test pod at
+    **${C02_CLIENT_IP}**.
+
+    In the next few tasks you'll see how the VLAN is defined, how the VM is
+    connected to it, and that traffic really leaves the node on that VLAN.
+  tasks:
+    - title: Look at the VLAN network
+      description: |-
+        1. Go to **Networking** > **UserDefinedNetworks** and open
+           **lab-c02-vlan** (it's cluster-wide, so it's listed with no project).
+           If you prefer the CLI:
+
+           ```
+           oc get clusteruserdefinednetwork lab-c02-vlan -o yaml
+           ```{{copy}}
+
+        2. Find **topology**, **physicalNetworkName** and the VLAN ID under
+           **spec.network**.
+      review:
+        instructions: |-
+          Is the topology **Localnet**, with physical network
+          **${CLUSTER_PHYSNET_NAME}** and VLAN **${C02_VLAN_ID}**?
+        failedTaskHelp: Check that the lab finished deploying with `labs status c02-localnet-vlan`.
+      summary:
+        success: The whole VLAN definition is one small object; the node setup was done once, beforehand.
+        failed: Try the CLI command above.
+
+    - title: See how the VM connects
+      description: |-
+        1. Go to **Virtualization** > **VirtualMachines**, select project
+           **lab-c02-vlan**, and open **vm**.
+        2. On the **Configuration** tab, open **Network**.
+      review:
+        instructions: |-
+          Does the VM have two network interfaces: **default** on the pod
+          network and **vlan** on **lab-c02-vlan**?
+        failedTaskHelp: If the VM isn't listed, check the project selector at the top of the page.
+      summary:
+        success: |-
+          Like a VM with a management NIC and a data NIC: the first stays on the
+          cluster network, the second is on the VLAN.
+        failed: The network list is on the VM's Configuration tab.
+
+    - title: Reach the VM on the VLAN
+      description: |-
+        From the test pod, call the web server the VM runs on its VLAN address:
+
+        ```
+        oc exec -n lab-c02-vlan client -- curl -s --max-time 5 http://${C02_VM_IP}:8080/
+        ```{{copy}}
+      review:
+        instructions: Did the command print **c02-vm**?
+        failedTaskHelp: The VM can take a minute or two to boot. Wait, then try again, or run `labs verify c02-localnet-vlan`.
+      summary:
+        success: The pod and the VM are neighbors on the same VLAN segment.
+        failed: Run labs verify to see which check fails.
+
+    - title: Confirm the traffic leaves the node
+      description: |-
+        On a single node, the VM-to-pod traffic in the last task never left
+        the node. Run the lab's checks, which include a ping from the test pod
+        to the VLAN's gateway, **${C02_GATEWAY_IP}**:
+
+        ```
+        labs verify c02-localnet-vlan
+        ```{{copy}}
+
+        Then look at the test pod's neighbor table:
+
+        ```
+        oc exec -n lab-c02-vlan client -- cat /proc/net/arp
+        ```{{copy}}
+      review:
+        instructions: |-
+          Did the gateway check pass, and does the gateway appear in the
+          neighbor table on **vlan0**?
+        failedTaskHelp: Check that VLAN ${C02_VLAN_ID} is trunked to the node's uplink and that the gateway answers ping.
+      summary:
+        success: |-
+          The gateway's MAC address came from the physical network: frames left
+          the node tagged with VLAN ${C02_VLAN_ID}.
+        failed: The switch port must trunk the VLAN, and the bridge mapping must point at that uplink.
+  conclusion: |-
+    You put a VM on VLAN **${C02_VLAN_ID}** with its own address, without
+    changing any node configuration.
+
+    For a terminal version with predictions, run `labs learn c02-localnet-vlan`.
+    Remove the lab with `labs destroy c02-localnet-vlan`.

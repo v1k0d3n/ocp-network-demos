@@ -1,0 +1,13 @@
+# Optional: run the lab-runner image inside the cluster so users need nothing
+# installed locally. Set the image you built/published, then:
+#   oc apply -k bootstrap/in-cluster-runner
+#   oc rsh -n lab-system deploy/lab-runner labs
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: lab-system
+resources:
+  - deployment.yaml
+images:
+  - name: lab-runner
+    newName: quay.io/example/ocp-network-demos
+    newTag: latest

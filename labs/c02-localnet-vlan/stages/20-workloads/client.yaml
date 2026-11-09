@@ -1,0 +1,22 @@
+# A test pod on the same VLAN. The network selection annotation attaches the
+# generated NetworkAttachmentDefinition as interface vlan0 and asks for a
+# static address, because the network has no IPAM.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: lab-c02-vlan
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[{"name": "lab-c02-vlan", "interface": "vlan0", "ips": ["${C02_CLIENT_IP}/${C02_PREFIX}"]}]'
+spec:
+  containers:
+    - name: client
+      image: "${C02_TEST_IMAGE}"
+      command: ["sleep", "infinity"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

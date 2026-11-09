@@ -1,0 +1,10 @@
+# ADMIN ONLY - applied once per cluster by `labs bootstrap`.
+# Creates the lab-system namespace, the scoped lab-runner ServiceAccount, its
+# RBAC, and the admission guardrail that confines it to lab-owned objects.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - serviceaccount.yaml
+  - rbac.yaml
+  - admission-policy.yaml

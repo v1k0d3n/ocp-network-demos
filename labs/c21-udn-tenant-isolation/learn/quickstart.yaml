@@ -1,0 +1,121 @@
+# OpenShift console QuickStart for this lab. Applied by `labs deploy` after the
+# last stage and removed by `labs destroy`. Open it from ? (Help) > Quick Starts.
+# Text is console Markdown: ```...```{{copy}} adds a copy-to-clipboard button.
+# Only ${UPPER_SNAKE} lab variables may use a dollar sign anywhere in this file.
+apiVersion: console.openshift.io/v1
+kind: ConsoleQuickStart
+metadata:
+  name: lab-c21-udn-tenant-isolation
+spec:
+  displayName: "Networking lab: tenant isolation with user-defined networks"
+  durationMinutes: 10
+  tags: [networking, udn, ocp-network-demos]
+  description: >-
+    Two tenants share one subnet, and nothing crosses between them. See how a
+    primary user-defined network isolates workloads without a single
+    NetworkPolicy.
+  prerequisites:
+    - "The c21-udn-tenant-isolation lab is deployed (labs deploy c21-udn-tenant-isolation)."
+  introduction: |-
+    The **c21** lab created two namespaces, **lab-c21-tenant-a** and
+    **lab-c21-tenant-b**. Each has its own *primary* UserDefinedNetwork, and
+    both networks use the same subnet, **${C21_TENANT_SUBNET}**.
+
+    Each tenant runs a web server, a Service called **web**, and a client pod.
+    In the next few tasks you'll check what each pod can and can't reach.
+  tasks:
+    - title: Find the two tenant networks
+      description: |-
+        1. In the navigation, go to **Networking** > **UserDefinedNetworks** and
+           select **All Projects**. If you prefer the CLI:
+
+           ```
+           oc get userdefinednetwork -A -l ocp-network-demos/lab=c21-udn-tenant-isolation
+           ```{{copy}}
+
+        2. Open **tenant-net** in each project and compare the subnets.
+      review:
+        instructions: |-
+          Do both networks use **${C21_TENANT_SUBNET}**, with topology
+          **Layer2** and role **Primary**?
+        failedTaskHelp: Check that the lab finished deploying with `labs status c21-udn-tenant-isolation`.
+      summary:
+        success: Two separate networks, one shared address range.
+        failed: Try the CLI command above.
+
+    - title: See a pod's two interfaces
+      description: |-
+        1. Go to **Workloads** > **Pods**, select project **lab-c21-tenant-a**,
+           and notice the IP address column for **server**.
+        2. Now list the pod's interfaces from its
+           **k8s.v1.cni.cncf.io/network-status** annotation:
+
+           ```
+           oc get pod server -n lab-c21-tenant-a -o json | jq '.metadata.annotations["k8s.v1.cni.cncf.io/network-status"] | fromjson | map({interface, ips, default: (.default // false)})'
+           ```{{copy}}
+
+           No jq? Run `oc describe pod server -n lab-c21-tenant-a` and find the
+           annotation under **Annotations**.
+      review:
+        instructions: |-
+          The Pods list shows a cluster network address, but the annotation lists
+          two interfaces. Does **ovn-udn1** have an address from
+          **${C21_TENANT_SUBNET}** and **"default": true**?
+        failedTaskHelp: The annotation is also on the pod's Details tab, under Annotations.
+      summary:
+        success: |-
+          The pod keeps **eth0** on the cluster network for health probes and DNS,
+          but all of its own traffic uses the tenant network on **ovn-udn1**.
+        failed: Look for the entry whose interface is ovn-udn1.
+
+    - title: Traffic inside a tenant works
+      description: |-
+        From tenant-a's client, call tenant-a's own Service by name:
+
+        ```
+        oc exec -n lab-c21-tenant-a client -- curl -s --max-time 5 http://web:8080/
+        ```{{copy}}
+      review:
+        instructions: Did the command print **tenant-a**?
+        failedTaskHelp: If the pod isn't running, redeploy with `labs deploy c21-udn-tenant-isolation`.
+      summary:
+        success: Pods, Services and DNS work as usual inside a tenant.
+        failed: Check that both pods in lab-c21-tenant-a are Running.
+
+    - title: Try to cross to the other tenant
+      description: |-
+        Service addresses come from one cluster-wide range, and DNS can resolve
+        tenant-b's Service from anywhere. **Predict** what happens, then run:
+
+        ```
+        oc exec -n lab-c21-tenant-a client -- curl -s --max-time 5 http://web.lab-c21-tenant-b.svc.cluster.local:8080/ || echo "no response"
+        ```{{copy}}
+      review:
+        instructions: Did the request time out with **no response**?
+        failedTaskHelp: A response of "tenant-b" would mean isolation is broken; run `labs verify c21-udn-tenant-isolation`.
+      summary:
+        success: |-
+          The name resolves, but the address leads nowhere. OVN-Kubernetes
+          programs tenant-b's Service only on tenant-b's network.
+        failed: Run labs verify to see which check fails.
+
+    - title: Look for the firewall rule
+      description: |-
+        Go to **Networking** > **NetworkPolicies** and check both
+        **lab-c21-tenant-a** and **lab-c21-tenant-b**.
+      review:
+        instructions: Do both projects show **No NetworkPolicy found**?
+        failedTaskHelp: The lab creates no NetworkPolicies; if one is listed, someone added it after deploy.
+      summary:
+        success: |-
+          None. The isolation comes from the network itself, not from a rule
+          someone could forget. NetworkPolicy is still available for
+          segmentation *inside* a tenant.
+        failed: The lab doesn't create NetworkPolicies.
+  conclusion: |-
+    You saw two tenants share **${C21_TENANT_SUBNET}** with no path between them,
+    by pod IP or by Service.
+
+    For a terminal version with predictions, run
+    `labs learn c21-udn-tenant-isolation`. Remove the lab with
+    `labs destroy c21-udn-tenant-isolation`.

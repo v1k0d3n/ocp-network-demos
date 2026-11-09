@@ -1,0 +1,45 @@
+id: c21-udn-tenant-isolation
+title: "Tenant isolation with primary user-defined networks"
+summary: >-
+  Two tenants each get their own primary Layer2 UserDefinedNetwork using the
+  SAME subnet. Workloads reach each other inside a tenant, and nothing - not
+  pod IPs, not Services - crosses between tenants.
+bucket: common
+catalog: [C-21, A-11]
+topology: sno
+fabric: none
+requires:
+  min_ocp: "4.18"
+  min_nodes: 1
+  operators: []
+  components: []
+variables:
+  - name: C21_TENANT_SUBNET
+    default: 192.0.2.0/24
+    description: Subnet used by BOTH tenant networks (the overlap is the point)
+  - name: C21_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/python-311:latest
+    description: Test pod image (needs python3 and curl)
+stages:
+  - path: stages/10-network
+    wait:
+      - userdefinednetwork/tenant-net -n lab-c21-tenant-a --for=condition=NetworkCreated
+      - userdefinednetwork/tenant-net -n lab-c21-tenant-b --for=condition=NetworkCreated
+    explain: |
+      Two namespaces were created with the label
+      k8s.ovn.org/primary-user-defined-network, and each got a primary Layer2
+      UserDefinedNetwork. OVN-Kubernetes built a separate logical switch for each
+      one. Both use ${C21_TENANT_SUBNET}: the address ranges overlap, the
+      networks don't. The label has to be set when the namespace is created; a
+      namespace can't be moved onto a UDN later.
+  - path: stages/20-workloads
+    wait:
+      - pod --all -n lab-c21-tenant-a --for=condition=Ready
+      - pod --all -n lab-c21-tenant-b --for=condition=Ready
+    explain: |
+      Each tenant now runs a web server, a Service in front of it, and a client.
+      Every pod got two interfaces: eth0 on the cluster default network (kept
+      for kubelet probes and DNS) and ovn-udn1 on its tenant network, which
+      carries the default route. Run `labs topology c21-udn-tenant-isolation`
+      to see both, and notice that pods in different tenants can hold the very
+      same address.

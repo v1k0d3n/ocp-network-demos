@@ -1,0 +1,52 @@
+# Guided walkthrough: run with `labs learn c02-localnet-vlan` after deploying.
+title: "A VLAN as a network, step by step"
+intro: |
+  VLAN ${C02_VLAN_ID} on the cluster's uplink becomes a network that VMs and
+  pods attach to. Predict first, then press Enter.
+steps:
+  - title: "The VLAN is one object"
+    run: |
+      oc get clusteruserdefinednetwork lab-c02-vlan -o json \
+        | yq -p json -r '.spec.network | "topology=" + .topology + "  physicalNetwork=" + .localnet.physicalNetworkName + "  vlan=" + (.localnet.vlan.access.id | tostring) + "  ipam=" + .localnet.ipam.mode'
+    notice: |
+      The network names a bridge mapping (${CLUSTER_PHYSNET_NAME}) and a VLAN
+      ID. No node configuration: the bridge mapping was set up once, and every
+      VLAN after that is just one of these objects.
+
+  - title: "Where workloads attach"
+    predict: "The network is cluster-scoped. What do VMs in the namespace actually reference?"
+    run: |
+      oc get network-attachment-definitions -n lab-c02-vlan \
+        -o custom-columns=NAME:.metadata.name,OWNER:.metadata.ownerReferences[0].kind
+    notice: |
+      OVN-Kubernetes generated a NetworkAttachmentDefinition in each selected
+      namespace, owned by the ClusterUserDefinedNetwork. VMs and pods
+      reference it by name; nobody writes it by hand.
+
+  - title: "Two interfaces, one default route"
+    predict: "Does the test pod lose its cluster network when it joins the VLAN?"
+    run: |
+      oc get pod client -n lab-c02-vlan -o json \
+        | yq -p json -r '.metadata.annotations["k8s.v1.cni.cncf.io/network-status"] | from_yaml
+            | .[] | .interface + "  " + ((.ips // []) | join(", ")) + "  default=" + ((.default // false) | tostring)'
+    notice: |
+      No. eth0 stays on the cluster network with the default route; vlan0 is
+      on the VLAN with the address we asked for (${C02_CLIENT_IP}). The VM is
+      built the same way: NIC 1 on the cluster network, NIC 2 on the VLAN.
+
+  - title: "VM and pod share the VLAN"
+    run: |
+      oc exec -n lab-c02-vlan client -- curl -s --max-time 5 http://${C02_VM_IP}:8080/ || echo "no response (the VM may still be booting)"
+    notice: |
+      The pod reached the VM on its VLAN address. VMs and pods are neighbors
+      on the same layer-2 segment.
+
+  - title: "Off the node, onto the wire"
+    predict: "On a single node, does the VM-to-pod traffic above prove the VLAN works on the physical network?"
+    run: |
+      if icmp_ping lab-c02-vlan client "${C02_GATEWAY_IP}"; then echo "gateway ${C02_GATEWAY_IP} answered"; else echo "gateway ${C02_GATEWAY_IP} did not answer"; fi
+      oc exec -n lab-c02-vlan client -- cat /proc/net/arp
+    notice: |
+      It doesn't: on one node, OVS switches VM-to-pod traffic internally. The
+      gateway answering is the real proof. Its MAC in the ARP table on vlan0
+      came from the physical network, tagged VLAN ${C02_VLAN_ID}.

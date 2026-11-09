@@ -1,0 +1,33 @@
+# The VLAN as a network. Localnet means "the physical network behind an OVN
+# bridge mapping": traffic leaves the node on the mapped bridge, tagged with
+# the VLAN ID. The namespace is a plain namespace; the VLAN is a second
+# interface, not the primary network.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-c02-vlan
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: lab-c02-vlan
+spec:
+  namespaceSelector:
+    matchExpressions:
+      - key: kubernetes.io/metadata.name
+        operator: In
+        values: [lab-c02-vlan]
+  network:
+    topology: Localnet
+    localnet:
+      role: Secondary
+      physicalNetworkName: "${CLUSTER_PHYSNET_NAME}"
+      mtu: ${C02_MTU}
+      vlan:
+        mode: Access
+        access:
+          id: ${C02_VLAN_ID}
+      # Existing VLANs already have their own addressing (static, or DHCP from
+      # the network). OVN only switches frames; workloads set their addresses.
+      ipam:
+        mode: Disabled

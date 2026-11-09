@@ -1,0 +1,91 @@
+# What the lab-runner may do, by resource type. RBAC cannot restrict *which*
+# objects, so admission-policy.yaml additionally confines every write to
+# labeled, lab-owned objects in lab namespaces.
+#
+# Deliberately NOT granted: operator installs (Subscriptions), MachineConfigs,
+# SCCs, RBAC objects, CRDs, cluster Network operator config, nodes (write).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ocp-network-demos-lab-runner
+  labels:
+    ocp-network-demos/managed: "true"
+rules:
+  # --- read-only cluster facts for pre-flight and discovery ---
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [config.openshift.io]
+    resources: [clusterversions, networks, infrastructures]
+    verbs: [get, list]
+  - apiGroups: [operator.openshift.io]
+    resources: [networks]
+    verbs: [get, list]
+  - apiGroups: [operators.coreos.com]
+    resources: [clusterserviceversions]
+    verbs: [get, list]
+  - apiGroups: [nmstate.io]
+    resources: [nodenetworkstates, nodenetworkconfigurationenactments]
+    verbs: [get, list, watch]
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachineinstances]
+    verbs: [get, list, watch]
+  # --- lab-owned objects (confined by admission-policy.yaml) ---
+  - apiGroups: [""]
+    resources: [namespaces, configmaps, secrets, services, pods, persistentvolumeclaims]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [get, create]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [policy.networking.k8s.io]
+    resources: [adminnetworkpolicies, baselineadminnetworkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [k8s.ovn.org]
+    resources: [userdefinednetworks, clusteruserdefinednetworks, egressips, egressfirewalls, egressservices, routeadvertisements, adminpolicybasedexternalroutes]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [k8s.cni.cncf.io]
+    resources: [network-attachment-definitions, multi-networkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [nmstate.io]
+    resources: [nodenetworkconfigurationpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [frrk8s.metallb.io]
+    resources: [frrconfigurations]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [metallb.io]
+    resources: [ipaddresspools, l2advertisements, bgpadvertisements, bgppeers, bfdprofiles, communities]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [cdi.kubevirt.io]
+    resources: [datavolumes]
+    verbs: [get, list, watch, create, update, patch, delete]
+  # Per-lab learning content in the web console (cluster-scoped; names must be lab-*)
+  - apiGroups: [console.openshift.io]
+    resources: [consolequickstarts]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ocp-network-demos-lab-runner
+  labels:
+    ocp-network-demos/managed: "true"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ocp-network-demos-lab-runner
+subjects:
+  - kind: ServiceAccount
+    name: lab-runner
+    namespace: lab-system

@@ -1,0 +1,10 @@
+# gitleaks configuration: default ruleset plus a rule for OpenShift API tokens.
+title = "ocp-network-demos"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "openshift-api-token"
+description = "OpenShift OAuth / API token"
+regex = '''sha256~[A-Za-z0-9_-]{20,}'''

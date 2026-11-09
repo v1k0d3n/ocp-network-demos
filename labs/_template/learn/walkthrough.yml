@@ -1,0 +1,28 @@
+# Guided walkthrough: run with `labs learn __LAB_ID__` after deploying.
+#
+# Each step has:
+#   title    (required) short heading
+#   text     (optional) context before anything runs
+#   predict  (optional) a question the learner answers before the command runs
+#   run      (optional) READ-ONLY shell commands; may use lib/verify.sh helpers
+#            (primary_udn_ip, cluster_ip, http_get, http_body) and lab variables
+#   notice   (optional) what to take away from the output
+# text, predict and notice may use ${LAB_VARIABLES}.
+#
+# Good walkthroughs ask learners to predict before every surprising result.
+title: "__LAB_ID__, step by step"
+intro: |
+  One or two sentences on what the learner will discover.
+steps:
+  - title: "Look at what was built"
+    run: |
+      oc get all -n lab-__LAB_ID__
+    notice: |
+      The one thing to notice in that output.
+
+  - title: "Test an assumption"
+    predict: "A question whose answer surprises people."
+    run: |
+      echo "a command that answers it"
+    notice: |
+      Why the answer is what it is.

@@ -1,0 +1,55 @@
+# A VM with two NICs: "default" on the cluster network (masquerade, keeps the
+# default route) and "vlan" bridged onto the Localnet network. cloud-init
+# gives the VLAN NIC its static address (matched by MAC) and starts a small
+# web server that answers on the VLAN address only.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: vm
+  namespace: lab-c02-vlan
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: vm
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+            - name: vlan
+              bridge: {}
+              macAddress: "${C02_VM_MAC}"
+      networks:
+        - name: default
+          pod: {}
+        - name: vlan
+          multus:
+            networkName: lab-c02-vlan
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${C02_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              runcmd:
+                - nmcli connection add type ethernet con-name vlan ethernet.mac-address ${C02_VM_MAC} ipv4.method manual ipv4.addresses ${C02_VM_IP}/${C02_PREFIX} ipv6.method disabled
+                - nmcli connection up vlan
+                - mkdir -p /var/lib/c02-web
+                - echo c02-vm > /var/lib/c02-web/index.html
+                - systemd-run --unit c02-web --working-directory /var/lib/c02-web python3 -m http.server 8080 --bind ${C02_VM_IP}

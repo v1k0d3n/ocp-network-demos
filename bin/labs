@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+# labs - menu and CLI for ocp-network-demos.
+#
+#   labs                     interactive menu
+#   labs list                list labs (discovered from labs/*/lab.yml)
+#   labs info <id>           what the lab is, its variables, and what it will create
+#   labs render <id>         print the fully rendered manifests (nothing is applied)
+#   labs export <id>         write rendered manifests to out/<env>/<id>/ (for GitOps)
+#   labs plan <id>           show what deploy would create/update; flags CONFLICTs
+#   labs deploy <id> [--step] pre-flight + plan, then apply stage by stage
+#                            (--step pauses after each stage to explain it)
+#   labs learn <id>          guided walkthrough of a deployed lab (predict, run, notice)
+#   labs topology <id>       live view of the lab's networks, pods and interfaces
+#   labs verify <id>         run the lab's verify.sh assertions
+#   labs status <id>         show the lab's objects on the cluster
+#   labs destroy <id>        delete the lab's own objects (reverse stage order)
+#   labs inventory           networking objects on the cluster and who owns them
+#   labs new <id>            create a new lab from labs/_template
+#   labs doctor              check local tools and cluster access
+#   labs bootstrap [comp..]  ADMIN ONLY: install lab-system RBAC/guardrails (+ components)
+#   labs token [duration]    ADMIN ONLY: mint a scoped lab-runner token to a local file
+set -euo pipefail
+OND_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export OND_ROOT
+# shellcheck source=lib/ownership.sh
+. "$OND_ROOT/lib/ownership.sh"
+# shellcheck source=lib/preflight.sh
+. "$OND_ROOT/lib/preflight.sh"
+# shellcheck source=lib/learn.sh
+. "$OND_ROOT/lib/learn.sh"
+
+usage() { sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+
+wait_timeout="${OND_WAIT_TIMEOUT:-300s}"
+
+cmd_list() {
+  require_cmd yq
+  local id
+  printf '%-32s %-11s %-12s %-14s %s\n' "LAB" "BUCKET" "TOPOLOGY" "CATALOG" "TITLE"
+  for id in $(lab_ids); do
+    printf '%-32s %-11s %-12s %-14s %s\n' "$id" "$(lab_get "$id" '.bucket')" "$(lab_get "$id" '.topology')" \
+      "$(yq -r '.catalog // [] | join(",")' "$(lab_dir "$id")/lab.yml")" "$(lab_get "$id" '.title')"
+  done
+}
+
+cmd_info() {
+  require_cmd yq oc
+  local id="${1:-}" dir n i name val
+  dir="$(lab_dir "$id")"
+  load_env
+  export_lab_defaults "$id"
+  printf '\n%s%s%s  (%s)\n' "$C_BLU" "$(lab_get "$id" '.title')" "$C_OFF" "$id"
+  printf '%s\n\n' "$(lab_get "$id" '.summary')"
+  printf '  Bucket:     %s\n' "$(lab_get "$id" '.bucket')"
+  printf '  Catalog:    %s\n' "$(yq -r '.catalog // [] | join(", ")' "$dir/lab.yml")"
+  printf '  Topology:   %s (min nodes: %s)\n' "$(lab_get "$id" '.topology')" "$(yq -r '.requires.min_nodes // 1' "$dir/lab.yml")"
+  printf '  Fabric:     %s\n' "$(lab_get "$id" '.fabric')"
+  printf '  Min OCP:    %s\n' "$(lab_get "$id" '.requires.min_ocp')"
+  printf '  Operators:  %s\n' "$(yq -r '.requires.operators // [] | join(", ")' "$dir/lab.yml")"
+  printf '\n  Variables (profile: %s)\n' "$(env_file)"
+  n="$(yq -r '.variables // [] | length' "$dir/lab.yml")"; i=0
+  while [ "$i" -lt "$n" ]; do
+    name="$(yq -r ".variables[$i].name" "$dir/lab.yml")"; val="${!name:-}"
+    printf '    %-26s = %-22s %s%s%s\n' "$name" "$val" "$C_DIM" "$(yq -r ".variables[$i].description" "$dir/lab.yml")" "$C_OFF"
+    i=$((i + 1))
+  done
+  printf '\n  Will create:\n'
+  render_lab "$id" | yq -r 'select(.kind != null) | "    " + .kind + "  " + ((.metadata.namespace // "") + "/" | sub("^/$"; "")) + .metadata.name' | sed 's#  /#  #'
+  printf '\n  Stages:\n'
+  yq -r '.stages[] | "    " + .path + ((.explain // "") | select(. != "") | "  - " + (sub("\n"; " ") | split(". ") | .[0] | sub("\.?\s*$"; "."))) // ""' "$dir/lab.yml" 2>/dev/null \
+    || yq -r '.stages[] | "    " + .path' "$dir/lab.yml"
+  printf '\n  README: %s\n' "labs/$id/README.md"
+  [ ! -f "$dir/learn/walkthrough.yml" ] || printf '  Learn:  labs learn %s  (after deploy)\n' "$id"
+  printf '\n'
+}
+
+cmd_render() { require_cmd yq oc; load_env; render_lab "$(basename "$(lab_dir "${1:-}")")"; }
+
+cmd_export() {
+  require_cmd yq oc
+  local id="${1:-}" out
+  lab_dir "$id" >/dev/null
+  load_env
+  out="$OND_ROOT/out/$(basename "$(env_file)" .env)/$id"
+  mkdir -p "$out"
+  render_lab "$id" > "$out/manifests.yaml"
+  ok "rendered to ${out#"$OND_ROOT"/}/manifests.yaml (out/ is git-ignored; it contains your environment's values)"
+}
+
+record_run() {
+  local id="$1" state="$2"
+  if ! oc get namespace "$OND_SYSTEM_NS" >/dev/null 2>&1; then
+    warn "namespace $OND_SYSTEM_NS not found (run 'labs bootstrap' as admin); run record skipped"
+    return 0
+  fi
+  oc create configmap "run-$id" -n "$OND_SYSTEM_NS" --dry-run=client -o yaml \
+    --from-literal=lab="$id" --from-literal=state="$state" \
+    --from-literal=profile="$(basename "$(env_file)")" \
+    --from-literal=updated="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    | oc label --local -f - "$OND_MANAGED_LABEL=true" "$OND_LAB_LABEL=$id" -o yaml \
+    | oc apply --server-side --field-manager="$OND_FIELD_MANAGER" -f - >/dev/null
+}
+
+run_waits() {
+  local id="$1" idx="$2" n i w
+  n="$(yq -r ".stages[$idx].wait // [] | length" "$(lab_dir "$id")/lab.yml")"; i=0
+  while [ "$i" -lt "$n" ]; do
+    w="$(W="$(yq -r ".stages[$idx].wait[$i]" "$(lab_dir "$id")/lab.yml")" yq -n -r 'strenv(W) | envsubst(nu,ne)')"
+    info "waiting: oc wait $w"
+    # shellcheck disable=SC2086  # word splitting of the wait spec is intended
+    oc wait $w --timeout="$wait_timeout" >/dev/null
+    i=$((i + 1))
+  done
+}
+
+cmd_deploy() {
+  require_cmd yq oc
+  local id="${1:-}" step="${2:-}" n i path
+  lab_dir "$id" >/dev/null
+  load_env; ensure_login; preflight "$id"; export_lab_defaults "$id"
+  info "plan: checking that no existing object would be adopted or overwritten"
+  plan_lab "$id" || die "refusing to deploy $id (see CONFLICT lines above)"
+  n="$(yq -r '.stages | length' "$(lab_dir "$id")/lab.yml")"; i=0
+  while [ "$i" -lt "$n" ]; do
+    path="$(yq -r ".stages[$i].path" "$(lab_dir "$id")/lab.yml")"
+    info "stage $((i + 1))/$n: $path"
+    render_stage "$id" "$path" | oc apply --server-side --field-manager="$OND_FIELD_MANAGER" -f -
+    run_waits "$id" "$i"
+    stage_explain "$id" "$i"
+    i=$((i + 1))
+    if [ "$step" = "--step" ] && [ "$i" -lt "$n" ]; then
+      info "inspect now if you like: labs topology $id"
+      pause "Press Enter for the next stage (q to stop here) "
+    fi
+  done
+  if has_quickstart "$id"; then
+    info "console QuickStart: $OND_QUICKSTART"
+    if render_stage "$id" "$OND_QUICKSTART" | oc apply --server-side --field-manager="$OND_FIELD_MANAGER" -f -; then
+      info "open it in the web console: ? (Help) > Quick Starts, then search for \"$id\""
+    else
+      warn "QuickStart not applied (the lab itself is fine); the console may not be installed"
+    fi
+  fi
+  record_run "$id" deployed
+  ok "deployed $id. Next: labs verify $id"
+  [ ! -f "$(lab_dir "$id")/learn/walkthrough.yml" ] || info "guided walkthrough: labs learn $id"
+}
+
+cmd_verify() {
+  local id="${1:-}" dir
+  dir="$(lab_dir "$id")"
+  [ -x "$dir/verify.sh" ] || die "lab $id has no executable verify.sh"
+  load_env; ensure_login; export_lab_defaults "$id"
+  info "verify: $id"
+  "$dir/verify.sh"
+}
+
+cmd_plan() {
+  require_cmd yq oc
+  local id="${1:-}"
+  lab_dir "$id" >/dev/null
+  load_env; ensure_login; export_lab_defaults "$id"
+  plan_lab "$id"
+}
+
+cmd_learn() {
+  require_cmd yq oc
+  local id="${1:-}"
+  lab_dir "$id" >/dev/null
+  load_env; ensure_login; export_lab_defaults "$id"
+  export OND_LAB_ID="$id"
+  learn "$id"
+}
+
+cmd_topology() {
+  require_cmd yq oc
+  local id="${1:-}"
+  lab_dir "$id" >/dev/null
+  load_env; ensure_login
+  topology "$id"
+}
+
+cmd_inventory() { require_cmd yq oc; load_env; ensure_login; inventory; }
+
+cmd_status() {
+  require_cmd yq oc
+  local id="${1:-}"
+  lab_dir "$id" >/dev/null
+  load_env; ensure_login
+  render_lab "$id" | oc get -f - --ignore-not-found 2>/dev/null || true
+  oc get configmap "run-$id" -n "$OND_SYSTEM_NS" -o jsonpath='{"\nrun record: "}{.data.state}{" at "}{.data.updated}{" ("}{.data.profile}{")\n"}' 2>/dev/null || true
+}
+
+cmd_destroy() {
+  require_cmd yq oc
+  local id="${1:-}" paths p rev=""
+  lab_dir "$id" >/dev/null
+  load_env; ensure_login; export_lab_defaults "$id"
+  paths="$(stage_paths "$id")"
+  for p in $paths; do rev="$p $rev"; done
+  for p in $rev; do
+    info "removing stage: $p"
+    delete_owned "$id" "$p"
+  done
+  oc delete namespace -l "$OND_LAB_LABEL=$id" --ignore-not-found --wait=true --timeout="$wait_timeout" >/dev/null || true
+  oc delete configmap "run-$id" -n "$OND_SYSTEM_NS" --ignore-not-found >/dev/null 2>&1 || true
+  ok "destroyed $id"
+}
+
+cmd_new() {
+  local id="${1:-}"
+  [ -n "$id" ] || die "usage: labs new <id>   (e.g. c02-localnet-vlan)"
+  [[ "$id" =~ ^[a-z][a-z0-9-]{2,40}$ ]] || die "lab id must be lowercase letters, digits and dashes"
+  [ ! -e "$OND_ROOT/labs/$id" ] || die "labs/$id already exists"
+  cp -R "$OND_ROOT/labs/_template" "$OND_ROOT/labs/$id"
+  grep -rl '__LAB_ID__' "$OND_ROOT/labs/$id" | while read -r f; do
+    sed "s/__LAB_ID__/$id/g" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  done
+  chmod +x "$OND_ROOT/labs/$id/verify.sh"
+  ok "created labs/$id. Edit lab.yml, the stages, verify.sh and README.md; it already appears in 'labs list'."
+}
+
+cmd_doctor() {
+  local c
+  for c in oc yq; do
+    if command -v "$c" >/dev/null 2>&1; then ok "$c: $(command -v "$c")"; else warn "$c: MISSING (required)"; fi
+  done
+  case "$(yq --version 2>/dev/null)" in *mikefarah*) ;; *) warn "yq must be mikefarah/yq v4 (https://github.com/mikefarah/yq)";; esac
+  for c in gum just python3 gitleaks; do
+    if command -v "$c" >/dev/null 2>&1; then ok "$c: $(command -v "$c") (optional)"; else info "$c: not installed (optional)"; fi
+  done
+  info "environment profile: $(env_file 2>/dev/null || echo none)"
+  if oc whoami >/dev/null 2>&1; then ok "logged in as $(oc whoami) to $(oc whoami --show-server)"; else warn "not logged in to a cluster"; fi
+}
+
+require_admin() {
+  ensure_login
+  [ "$(oc auth can-i '*' '*' --all-namespaces 2>/dev/null)" = "yes" ] || die "this command requires cluster-admin"
+}
+
+cmd_bootstrap() {
+  require_cmd oc
+  require_admin
+  info "applying bootstrap (namespaces, lab-runner ServiceAccount, RBAC, admission guardrail)"
+  oc apply --server-side --field-manager="$OND_FIELD_MANAGER" -k "$OND_ROOT/bootstrap"
+  local c
+  for c in "$@"; do
+    [ -f "$OND_ROOT/components/$c/kustomization.yaml" ] || die "unknown component: $c (see components/)"
+    info "component: $c"
+    oc apply --server-side --field-manager="$OND_FIELD_MANAGER" -k "$OND_ROOT/components/$c"
+  done
+  ok "bootstrap complete. Mint a scoped token for users with: labs token"
+}
+
+cmd_token() {
+  require_admin
+  local dur="${1:-8h}" out="${OND_TOKEN_OUT:-$HOME/.config/ocp-network-demos/lab-runner.token}"
+  mkdir -p "$(dirname "$out")"
+  ( umask 077; oc create token lab-runner -n "$OND_SYSTEM_NS" --duration="$dur" > "$out" )
+  ok "wrote a $dur lab-runner token to $out (outside the repo, mode 600). Never commit or paste it."
+  printf '  export OND_API=%s OND_TOKEN_FILE=%s\n' "$(oc whoami --show-server)" "$out"
+}
+
+choose() {
+  # choose "<header>" item... -> selected item on stdout
+  local header="$1"; shift
+  if command -v gum >/dev/null 2>&1; then
+    gum choose --header "$header" "$@"
+  else
+    local PS3="$header "
+    select item in "$@"; do [ -n "${item:-}" ] && { printf '%s\n' "$item"; break; }; done
+  fi
+}
+
+cmd_menu() {
+  require_cmd yq
+  local ids=() labels=() id label sel action
+  for id in $(lab_ids); do ids+=("$id"); labels+=("$id  -  $(lab_get "$id" '.title')"); done
+  [ "${#ids[@]}" -gt 0 ] || die "no labs found under labs/"
+  sel="$(choose "Select a lab:" "${labels[@]}")"
+  id="${sel%%  -  *}"
+  cmd_info "$id"
+  action="$(choose "Action for $id:" plan deploy learn topology verify status render destroy readme quit)"
+  case "$action" in
+    readme) ${PAGER:-less} "$(lab_dir "$id")/README.md" ;;
+    quit|"") ;;
+    *) "cmd_$action" "$id" ;;
+  esac
+}
+
+main() {
+  local cmd="${1:-menu}"; shift || true
+  case "$cmd" in
+    list|info|render|export|plan|deploy|learn|topology|verify|status|destroy|inventory|new|doctor|bootstrap|token|menu) "cmd_$cmd" "$@" ;;
+    -h|--help|help) usage ;;
+    *) usage; exit 1 ;;
+  esac
+}
+main "$@"

@@ -1,0 +1,70 @@
+id: c02-localnet-vlan
+title: "VLAN-backed VM network on the shared uplink (Localnet)"
+summary: >-
+  An administrator needs VMs on an existing VLAN, with the addresses they
+  already use. This lab creates a Localnet ClusterUserDefinedNetwork for one
+  VLAN on the cluster's existing bridge mapping, then puts a VM and a test pod
+  on it with static addresses and checks that both reach the VLAN's gateway.
+bucket: common
+catalog: [C-02, C-05]
+topology: sno
+fabric: none
+requires:
+  min_ocp: "4.19"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged]
+  components: [kubernetes-nmstate]
+  # OVN bridge mappings that must already exist on the nodes (admin step:
+  # components/kubernetes-nmstate/README.md). Pre-flight checks them.
+  bridge_mappings: ["${CLUSTER_PHYSNET_NAME}"]
+variables:
+  - name: C02_VLAN_ID
+    default: 100
+    description: VLAN ID carried on the trunk behind the bridge mapping
+  - name: C02_PREFIX
+    default: 24
+    description: Prefix length of the VLAN's subnet
+  - name: C02_VM_IP
+    default: 198.51.100.10
+    description: Static address for the VM on the VLAN (must be free)
+  - name: C02_CLIENT_IP
+    default: 198.51.100.11
+    description: Static address for the test pod on the VLAN (must be free)
+  - name: C02_GATEWAY_IP
+    default: ""
+    description: An address on the VLAN that answers ping, usually its router (required; no safe default)
+  - name: C02_VM_MAC
+    default: "02:00:00:00:02:0a"
+    description: MAC for the VM's VLAN interface (locally administered; must be unique on the VLAN)
+  - name: C02_MTU
+    default: 1500
+    description: MTU of the VLAN network (must not exceed the uplink's MTU)
+  - name: C02_VM_IMAGE
+    default: quay.io/containerdisks/fedora:latest
+    description: VM container disk (needs NetworkManager and python3)
+  - name: C02_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/python-311:latest
+    description: Test pod image (needs python3 and curl)
+stages:
+  - path: stages/10-network
+    wait:
+      - clusteruserdefinednetwork/lab-c02-vlan --for=condition=NetworkCreated
+    explain: |
+      A namespace and a ClusterUserDefinedNetwork with topology Localnet were
+      created. The network points at the bridge mapping
+      ${CLUSTER_PHYSNET_NAME} and tags traffic with VLAN ${C02_VLAN_ID}, so it
+      is the VLAN itself, not an overlay. OVN-Kubernetes generated a
+      NetworkAttachmentDefinition called lab-c02-vlan in the namespace; that
+      is what VMs and pods attach to. IPAM is disabled, as on most existing
+      VLANs: workloads bring their own addresses.
+  - path: stages/20-workloads
+    wait:
+      - pod/client -n lab-c02-vlan --for=condition=Ready
+      - vm/vm -n lab-c02-vlan --for=condition=Ready
+    explain: |
+      A VM and a test pod were attached to the VLAN as a second interface.
+      The VM got ${C02_VM_IP}/${C02_PREFIX} from cloud-init and serves a small
+      web page there; the pod got ${C02_CLIENT_IP}/${C02_PREFIX} from its
+      network selection annotation. Both keep their first interface on the
+      cluster network, so the default route (and the cluster's DNS) stays
+      there. The VM can take a minute to boot after it reports Ready.

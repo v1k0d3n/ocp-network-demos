@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Enabled with: just setup   (sets core.hooksPath=.githooks)
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+python3 -I "$root/hack/public_safety_check.py" --staged
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner "$root"
+else
+  echo "pre-commit: gitleaks not installed; only the built-in check ran (install gitleaks for full coverage)." >&2
+fi
