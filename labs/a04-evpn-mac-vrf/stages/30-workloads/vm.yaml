@@ -1,0 +1,46 @@
+# A VM on the purple network. The namespace's primary network IS the EVPN
+# network, so the VM's only NIC is on it and gets its address from OVN
+# (DHCP, persistent IPAM). A small web server answers on port 8080.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${A04_VM_NAME}"
+  namespace: "${A04_NAMESPACE}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: "${A04_VM_NAME}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              bridge: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${A04_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              runcmd:
+                - mkdir -p /var/lib/a04-web
+                - echo a04-purple-vm > /var/lib/a04-web/index.html
+                - systemd-run --unit a04-web --working-directory /var/lib/a04-web python3 -m http.server 8080

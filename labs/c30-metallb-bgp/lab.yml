@@ -1,0 +1,83 @@
+id: c30-metallb-bgp
+title: "LoadBalancer VIPs for VMs on a CUDN (MetalLB BGP), the lime network"
+summary: >-
+  An administrator needs a stable address in front of a VM on a routed
+  user-defined network, announced to the data center over BGP. This lab
+  creates a primary Layer3 network whose prefix is advertised to the upstream
+  router, a MetalLB address pool advertised to the same router, and a
+  LoadBalancer Service for a VM. The VM is reachable from outside both through
+  the VIP and directly at its own address, over one BGP session that MetalLB
+  and route advertisements share.
+bucket: common
+catalog: [C-30]
+topology: sno
+fabric: router
+requires:
+  min_ocp: "4.18"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged, metallb-operator]
+  # Also needed: a MetalLB instance and an existing BGPPeer (C30_BGP_PEER) to
+  # the upstream router, and route advertisements enabled
+  # (components/frr-route-advertisements).
+  components: [metallb, frr-route-advertisements]
+variables:
+  - name: C30_NETWORK
+    default: lime-net
+    description: Name of the network; also names the FRRConfiguration, RouteAdvertisements, address pool and BGPAdvertisement, and is their "network" label
+  - name: C30_NAMESPACE
+    default: lab-c30-lime
+    description: Namespace for the VM and its Service (must start with lab- when running with the scoped lab-runner token)
+  - name: C30_VM_NAME
+    default: lime-vm-01
+    description: Name of the VM behind the VIP
+  - name: C30_SUBNET
+    default: 198.51.100.0/24
+    description: The network's subnet; each node gets a slice of size C30_HOST_SUBNET
+  - name: C30_HOST_SUBNET
+    default: 26
+    description: Prefix length of each node's slice of C30_SUBNET
+  - name: C30_ROUTER_ADDRESS
+    default: ""
+    description: Upstream router the nodes peer with in the default VRF; it learns both the network's prefix and the VIP (required)
+  - name: C30_ROUTER_ASN
+    default: ""
+    description: The upstream router's ASN (required)
+  - name: C30_BGP_PEER
+    default: ""
+    description: Name of the existing MetalLB BGPPeer (namespace metallb-system) to the same router; the lab advertises its pool to it (required)
+  - name: C30_VIP_POOL
+    default: 203.0.113.96/28
+    description: MetalLB address pool for the lab (must not overlap other pools)
+  - name: C30_VIP
+    default: 203.0.113.100
+    description: The VIP the Service asks for (inside C30_VIP_POOL)
+  - name: C30_MTU
+    default: 1400
+    description: MTU of the network
+  - name: C30_VM_IMAGE
+    default: quay.io/containerdisks/fedora:latest
+    description: VM container disk (needs python3)
+stages:
+  - path: stages/10-network
+    wait:
+      - clusteruserdefinednetwork/${C30_NETWORK} --for=condition=NetworkCreated
+      - routeadvertisements/${C30_NETWORK} --for=condition=Accepted
+    explain: |
+      The network ${C30_NETWORK}: a primary Layer3 ClusterUserDefinedNetwork on
+      ${C30_SUBNET}, with each node's /${C30_HOST_SUBNET} advertised in the
+      default VRF to ${C30_ROUTER_ADDRESS} (AS ${C30_ROUTER_ASN}). That is the
+      direct path: the router can reach a VM's own address, no NAT.
+  - path: stages/20-vip
+    explain: |
+      A MetalLB address pool (${C30_VIP_POOL}) and a BGPAdvertisement that
+      announces its addresses as /32s to the existing peer ${C30_BGP_PEER}.
+      MetalLB and route advertisements both write to FRR-K8s, so the VIP and
+      the network's prefix leave the node on the same BGP session.
+  - path: stages/30-workloads
+    wait:
+      - vm/${C30_VM_NAME} -n ${C30_NAMESPACE} --for=condition=Ready
+    explain: |
+      The VM ${C30_VM_NAME} and a LoadBalancer Service in front of it with the
+      VIP ${C30_VIP}. The VIP points at the VM by name, not by address, so it
+      stays the same when the VM's address changes (a Layer3 network gives a
+      VM a new address when it restarts).

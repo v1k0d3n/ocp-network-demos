@@ -1,0 +1,116 @@
+id: a03-evpn-ip-vrf
+title: "Routed tenants over EVPN (IP-VRF), the cyan and pink networks"
+summary: >-
+  A network administrator wants many routed tenant networks without NAT and
+  without one VLAN and one BGP session per tenant (VRF-lite). This lab creates
+  two primary Layer3 networks that use EVPN transport, each its own IP-VRF
+  (L3VNI), carried over the same single BGP session as any other EVPN
+  network. Each tenant reaches its own routed subnet behind the fabric
+  router, and never the other tenant's.
+bucket: advanced
+catalog: [A-03]
+topology: sno
+fabric: evpn
+requires:
+  min_ocp: "4.22"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged]
+  # Also needed (checked by verify.sh): bare metal, gatewayConfig.routingViaHost
+  # true and gatewayConfig.ipForwarding Global, an EVPN-capable router, and an
+  # existing VTEP (A03_VTEP). router/evpn-ip-vrf.sh configures a Linux FRR host
+  # as that router.
+  components: [frr-route-advertisements]
+variables:
+  - name: A03_VTEP
+    default: ""
+    description: Name of an existing, accepted VTEP object to carry both networks (a node has one VTEP; a04's stage 10 creates one, or see the README) (required)
+  - name: A03_ROUTER_ADDRESS
+    default: ""
+    description: Underlay address of the fabric router; the nodes peer with it in the default VRF and it is the router's VTEP (required)
+  - name: A03_NETWORK_A
+    default: cyan-net
+    description: Name of tenant A's network; also names its FRRConfiguration and RouteAdvertisements and is their "network" label (at most 15 characters)
+  - name: A03_NAMESPACE_A
+    default: lab-a03-cyan
+    description: Namespace for tenant A's VM and test pod (must start with lab- when running with the scoped lab-runner token)
+  - name: A03_VM_NAME
+    default: cyan-vm-01
+    description: Name of tenant A's VM
+  - name: A03_SUBNET_A
+    default: 198.51.100.0/24
+    description: Tenant A's cluster subnet; each node gets a slice of size A03_HOST_SUBNET
+  - name: A03_VNI_A
+    default: 30040
+    description: L3VNI of tenant A's IP-VRF (unique on the fabric)
+  - name: A03_ROUTE_TARGET_A
+    default: "64496:30040"
+    description: Route target of tenant A's IP-VRF, set the same on the router
+  - name: A03_EXTERNAL_A_ROUTER
+    default: 192.0.2.1/26
+    description: The router's address (with prefix) on tenant A's external subnet
+  - name: A03_EXTERNAL_A_IP
+    default: 192.0.2.10
+    description: Test host on tenant A's external subnet, behind the router
+  - name: A03_NETWORK_B
+    default: pink-net
+    description: Name of tenant B's network (at most 15 characters)
+  - name: A03_NAMESPACE_B
+    default: lab-a03-pink
+    description: Namespace for tenant B's test pod
+  - name: A03_SUBNET_B
+    default: 203.0.113.0/24
+    description: Tenant B's cluster subnet
+  - name: A03_VNI_B
+    default: 30042
+    description: L3VNI of tenant B's IP-VRF
+  - name: A03_ROUTE_TARGET_B
+    default: "64496:30042"
+    description: Route target of tenant B's IP-VRF
+  - name: A03_EXTERNAL_B_ROUTER
+    default: 192.0.2.65/26
+    description: The router's address (with prefix) on tenant B's external subnet
+  - name: A03_EXTERNAL_B_IP
+    default: 192.0.2.74
+    description: Test host on tenant B's external subnet, behind the router
+  - name: A03_HOST_SUBNET
+    default: 26
+    description: Prefix length of each node's slice of a tenant subnet (Layer3 networks give every node its own subnet)
+  - name: A03_MTU
+    default: 1400
+    description: MTU of both networks (at most the underlay MTU minus 50 bytes of VXLAN overhead)
+  - name: A03_VM_IMAGE
+    default: quay.io/containerdisks/fedora:latest
+    description: VM container disk (needs python3)
+  - name: A03_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/python-311:latest
+    description: Test pod image (needs python3 and curl)
+stages:
+  - path: stages/10-underlay
+    explain: |
+      One FRRConfiguration per tenant, ${A03_NETWORK_A} and ${A03_NETWORK_B}.
+      Both define the same default-VRF BGP neighbor, the fabric router
+      ${A03_ROUTER_ADDRESS} (AS ${CLUSTER_ROUTER_BGP_ASN}), so FRR-K8s merges
+      them into ONE session per node, shared with every other EVPN network.
+      No VLAN, no per-tenant session: compare VRF-lite.
+  - path: stages/20-networks
+    wait:
+      - clusteruserdefinednetwork/${A03_NETWORK_A} --for=condition=NetworkCreated
+      - clusteruserdefinednetwork/${A03_NETWORK_B} --for=condition=NetworkCreated
+      - routeadvertisements/${A03_NETWORK_A} --for=condition=Accepted
+      - routeadvertisements/${A03_NETWORK_B} --for=condition=Accepted
+    explain: |
+      Two primary Layer3 networks with transport EVPN and an IP-VRF each:
+      ${A03_NETWORK_A} (${A03_SUBNET_A}, L3VNI ${A03_VNI_A}, RT ${A03_ROUTE_TARGET_A})
+      and ${A03_NETWORK_B} (${A03_SUBNET_B}, L3VNI ${A03_VNI_B}, RT ${A03_ROUTE_TARGET_B}).
+      Each node owns a /${A03_HOST_SUBNET} of each and advertises it as an EVPN
+      type-5 (IP prefix) route; the router answers with its own tenant
+      subnets. There is no MAC-VRF: nothing is stretched, everything is routed.
+  - path: stages/30-workloads
+    wait:
+      - pod/client -n ${A03_NAMESPACE_A} --for=condition=Ready
+      - pod/client -n ${A03_NAMESPACE_B} --for=condition=Ready
+      - vm/${A03_VM_NAME} -n ${A03_NAMESPACE_A} --for=condition=Ready
+    explain: |
+      A VM (${A03_VM_NAME}) and a test pod on ${A03_NETWORK_A}, and a test
+      pod on ${A03_NETWORK_B}. Each tenant can now reach its own subnet behind
+      the router, routed, with no NAT, and nothing of the other tenant's.

@@ -1,0 +1,59 @@
+# Guided walkthrough: run with `labs learn a03-evpn-ip-vrf` after deploying.
+title: "${A03_NETWORK_A} and ${A03_NETWORK_B}: routed tenants over one EVPN session"
+intro: |
+  Two tenant networks, each its own IP-VRF, joined to the matching VRF on the
+  fabric router ${A03_ROUTER_ADDRESS}. Predict first, then press Enter.
+steps:
+  - title: "How many BGP sessions do two tenants need?"
+    predict: "With VRF-lite it would be two VLANs and two sessions per node. Here?"
+    run: |
+      oc get bgpsessionstates -n openshift-frr-k8s \
+        -o custom-columns=NODE:.status.node,PEER:.status.peer,VRF:.status.vrf,STATE:.status.bgpStatus
+    notice: |
+      One session to ${A03_ROUTER_ADDRESS}, in the default VRF, shared by both
+      tenants and any other EVPN network. The per-VRF sessions you may see
+      belong to VRF-lite networks.
+
+  - title: "Each tenant is an L3VNI and a route target"
+    run: |
+      for n in "${A03_NETWORK_A}" "${A03_NETWORK_B}"; do
+        oc get clusteruserdefinednetwork "$n" -o json \
+          | yq -p json -r '.metadata.name + ": topology=" + .spec.network.topology + " subnet=" + .spec.network.layer3.subnets[0].cidr + " l3vni=" + (.spec.network.evpn.ipVRF.vni | tostring) + " rt=" + .spec.network.evpn.ipVRF.routeTarget'
+      done
+    notice: |
+      No macVRF: nothing is stretched. Each network is a VRF on the node, tied
+      to the router's VRF of the same name only by its L3VNI and route target.
+
+  - title: "What does the node advertise?"
+    predict: "The node owns a /${A03_HOST_SUBNET} of each tenant subnet. What kind of EVPN route carries it?"
+    run: |
+      pod="$(oc get pods -n openshift-frr-k8s -l app=frr-k8s -o name | head -1)"
+      oc exec -n openshift-frr-k8s "$pod" -c frr -- vtysh -c 'show bgp l2vpn evpn route type prefix'
+    notice: |
+      Type-5 (IP prefix) routes, [5]:[0]:[len]:[prefix], one per tenant
+      prefix, each tagged with its tenant's route target and the router MAC to
+      use inside the VXLAN packet. The router's external subnets arrive the
+      same way.
+
+  - title: "Each tenant reaches its own side"
+    run: |
+      for ns in "${A03_NAMESPACE_A}" "${A03_NAMESPACE_B}"; do
+        for ip in "${A03_EXTERNAL_A_IP}" "${A03_EXTERNAL_B_IP}"; do
+          if http_get "$ns" client "http://$ip:8080/"; then r=reached; else r="no route"; fi
+          echo "$ns -> $ip: $r"
+        done
+      done
+    notice: |
+      ${A03_NAMESPACE_A} reaches ${A03_EXTERNAL_A_IP} and ${A03_NAMESPACE_B}
+      reaches ${A03_EXTERNAL_B_IP}, routed, no NAT. Across tenants there's no
+      route at all: the VRFs are separate on the node and on the router.
+
+  - title: "Inside a tenant's VRF on the node"
+    run: |
+      oc debug node/"$(oc get pods -n openshift-frr-k8s -l app=frr-k8s -o jsonpath='{.items[0].spec.nodeName}')" -q -- \
+        chroot /host ip route show vrf "${A03_NETWORK_A}"
+    notice: |
+      The router's external subnet (${A03_EXTERNAL_A_ROUTER}) is a BGP route in
+      the tenant's VRF, via the router's VTEP ${A03_ROUTER_ADDRESS}, onlink,
+      out of svl3-${A03_NETWORK_A}: the L3VNI's interface, created by
+      OVN-Kubernetes. The other tenant's subnets are nowhere in this table.

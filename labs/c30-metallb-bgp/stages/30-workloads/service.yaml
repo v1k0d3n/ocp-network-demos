@@ -1,0 +1,18 @@
+# The VIP: a LoadBalancer Service that selects the VM by name (the label
+# KubeVirt puts on the VM's pod), so it follows the VM, not its address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: "${C30_VM_NAME}"
+  namespace: "${C30_NAMESPACE}"
+  annotations:
+    metallb.io/address-pool: "${C30_NETWORK}"
+    metallb.io/loadBalancerIPs: "${C30_VIP}"
+spec:
+  type: LoadBalancer
+  selector:
+    vm.kubevirt.io/name: "${C30_VM_NAME}"
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

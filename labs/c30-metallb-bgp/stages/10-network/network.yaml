@@ -1,0 +1,72 @@
+# The lime network: a primary Layer3 ClusterUserDefinedNetwork, advertised in
+# the default VRF (no targetVRF) to the upstream router. Every object carries
+# the label network=<network name>: the network selects its namespace by it,
+# and the RouteAdvertisements selects the network and the FRRConfiguration.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${C30_NAMESPACE}"
+  labels:
+    network: "${C30_NETWORK}"
+    # Primary-network namespaces must carry this label from creation.
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: "${C30_NETWORK}"
+  labels:
+    network: "${C30_NETWORK}"
+spec:
+  namespaceSelector:
+    matchLabels:
+      network: "${C30_NETWORK}"
+  network:
+    topology: Layer3
+    layer3:
+      role: Primary
+      mtu: ${C30_MTU}
+      subnets:
+        - cidr: "${C30_SUBNET}"
+          hostSubnet: ${C30_HOST_SUBNET}
+---
+# The session the network's prefix is advertised on. MetalLB's BGPPeer to the
+# same router produces the same neighbor; FRR-K8s merges the two into one
+# session, so the ASNs must match the BGPPeer's.
+apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: "${C30_NETWORK}"
+  namespace: openshift-frr-k8s
+  labels:
+    network: "${C30_NETWORK}"
+spec:
+  nodeSelector: {}
+  bgp:
+    routers:
+      - asn: ${CLUSTER_BGP_ASN}
+        neighbors:
+          - address: "${C30_ROUTER_ADDRESS}"
+            asn: ${C30_ROUTER_ASN}
+---
+# No targetVRF: the network's prefix goes into the default VRF, toward the
+# neighbors of the selected FRRConfiguration.
+apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: "${C30_NETWORK}"
+  labels:
+    network: "${C30_NETWORK}"
+spec:
+  advertisements:
+    - PodNetwork
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      network: "${C30_NETWORK}"
+  networkSelectors:
+    - networkSelectionType: ClusterUserDefinedNetworks
+      clusterUserDefinedNetworkSelector:
+        networkSelector:
+          matchLabels:
+            network: "${C30_NETWORK}"

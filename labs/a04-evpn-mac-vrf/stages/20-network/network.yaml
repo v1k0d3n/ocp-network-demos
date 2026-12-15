@@ -1,0 +1,75 @@
+# The purple network: a primary Layer2 ClusterUserDefinedNetwork that uses
+# EVPN as its transport. The MAC-VRF (VNI + route target) is what makes this
+# the SAME layer-2 segment as the one behind the fabric router.
+#
+# Every object carries the label network=<network name>: the network selects
+# its namespace by it, and the RouteAdvertisements selects the network and the
+# underlay FRRConfiguration by it.
+#
+# EVPN must be chosen when the network is created: the spec is immutable, so
+# an existing network can't be switched to EVPN later.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${A04_NAMESPACE}"
+  labels:
+    network: "${A04_NETWORK}"
+    # Primary-network namespaces must carry this label from creation.
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: "${A04_NETWORK}"
+  labels:
+    network: "${A04_NETWORK}"
+spec:
+  namespaceSelector:
+    matchLabels:
+      network: "${A04_NETWORK}"
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      mtu: ${A04_MTU}
+      subnets:
+        - "${A04_SUBNET}"
+      # Hosts outside the cluster use addresses from this range, so OVN never
+      # hands them to a pod or VM.
+      reservedSubnets:
+        - "${A04_RESERVED_SUBNET}"
+      # VMs keep their address across restarts and live migration.
+      ipam:
+        lifecycle: Persistent
+    transport: EVPN
+    evpn:
+      vtep: "${A04_NETWORK}-vtep"
+      macVRF:
+        vni: ${A04_VNI}
+        # Set explicitly: the automatic value is <local ASN>:<VNI>, which
+        # differs on each side of an eBGP session.
+        routeTarget: "${A04_ROUTE_TARGET}"
+---
+# Ties it together: advertise the network's pods over the peers of the
+# FRRConfiguration with the same network label. For an EVPN network this
+# produces EVPN routes (MAC/IP and inclusive multicast) toward the router.
+apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: "${A04_NETWORK}"
+  labels:
+    network: "${A04_NETWORK}"
+spec:
+  targetVRF: auto
+  advertisements:
+    - PodNetwork
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      network: "${A04_NETWORK}"
+  networkSelectors:
+    - networkSelectionType: ClusterUserDefinedNetworks
+      clusterUserDefinedNetworkSelector:
+        networkSelector:
+          matchLabels:
+            network: "${A04_NETWORK}"

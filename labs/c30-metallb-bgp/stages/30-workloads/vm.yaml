@@ -1,0 +1,46 @@
+# The VM behind the VIP. Its only NIC is on the lime network, so its address
+# comes from the node's slice of the subnet and can change when it restarts.
+# A small web server answers on port 8080.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${C30_VM_NAME}"
+  namespace: "${C30_NAMESPACE}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: "${C30_VM_NAME}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              bridge: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${C30_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              runcmd:
+                - mkdir -p /var/lib/c30-web
+                - echo c30-lime-vm > /var/lib/c30-web/index.html
+                - systemd-run --unit c30-web --working-directory /var/lib/c30-web python3 -m http.server 8080

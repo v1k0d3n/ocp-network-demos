@@ -1,0 +1,65 @@
+# Tenant A: a primary Layer3 ClusterUserDefinedNetwork with EVPN transport
+# and an IP-VRF. Layer3 gives every node its own /${A03_HOST_SUBNET} slice of
+# the subnet; each node advertises its slice as an EVPN type-5 route, so
+# traffic between nodes and to the fabric is routed, never bridged.
+#
+# EVPN must be chosen when the network is created (the spec is immutable).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${A03_NAMESPACE_A}"
+  labels:
+    network: "${A03_NETWORK_A}"
+    # Primary-network namespaces must carry this label from creation.
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: "${A03_NETWORK_A}"
+  labels:
+    network: "${A03_NETWORK_A}"
+spec:
+  namespaceSelector:
+    matchLabels:
+      network: "${A03_NETWORK_A}"
+  network:
+    topology: Layer3
+    layer3:
+      role: Primary
+      mtu: ${A03_MTU}
+      subnets:
+        - cidr: "${A03_SUBNET_A}"
+          hostSubnet: ${A03_HOST_SUBNET}
+    transport: EVPN
+    evpn:
+      # Shared: a node has one VTEP, and every EVPN network uses it.
+      vtep: "${A03_VTEP}"
+      ipVRF:
+        vni: ${A03_VNI_A}
+        # Set explicitly: the automatic value is <local ASN>:<VNI>, which
+        # differs on each side of an eBGP session.
+        routeTarget: "${A03_ROUTE_TARGET_A}"
+---
+# targetVRF auto: the network is advertised in its own VRF, which for an
+# IP-VRF network means EVPN type-5 routes tagged with its route target.
+apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: "${A03_NETWORK_A}"
+  labels:
+    network: "${A03_NETWORK_A}"
+spec:
+  targetVRF: auto
+  advertisements:
+    - PodNetwork
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      network: "${A03_NETWORK_A}"
+  networkSelectors:
+    - networkSelectionType: ClusterUserDefinedNetworks
+      clusterUserDefinedNetworkSelector:
+        networkSelector:
+          matchLabels:
+            network: "${A03_NETWORK_A}"

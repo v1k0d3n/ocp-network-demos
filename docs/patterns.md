@@ -66,9 +66,9 @@ is listed here and that every pattern marked **available** has a lab.
 | S5 | `c40-troubleshooting` | Flow visibility and path tracing | planned | sno | none |
 | S6 | `a01-bgp-route-advertisements` | Routable VM networks with BGP, no NAT | planned | sno | router |
 | S6 | `a02-vrf-lite` | Tenant networks in separate VRFs | idea | sno | router |
-| S6 | `c30-metallb-bgp` | Routed load-balancer VIPs with BGP | idea | multi-node | router |
-| S7 | `a03-evpn-ip-vrf` | Join an EVPN fabric (routed, IP-VRF) | idea | multi-node | evpn |
-| S7 | `a04-evpn-mac-vrf` | Stretch a VM network over EVPN (MAC-VRF) | idea | multi-node | evpn |
+| S6 | `c30-metallb-bgp` | Routed load-balancer VIPs with BGP | planned | sno | router |
+| S7 | `a03-evpn-ip-vrf` | Join an EVPN fabric (routed, IP-VRF) | planned | sno | evpn |
+| S7 | `a04-evpn-mac-vrf` | Stretch a VM network over EVPN (MAC-VRF) | planned | sno | evpn |
 | S8 | `a12-sriov-vm` | SR-IOV for high-throughput VMs | idea | hardware | none |
 
 Stories S1–S8 are the user stories in the talk's use-case catalog. S9
@@ -324,19 +324,71 @@ labs.
 
 ### c30-metallb-bgp: Routed load-balancer VIPs with BGP
 
-- **Status:** idea
+- **Status:** planned
 - **Catalog:** C-30
-- **Notes:** the BGP version of c29, with ECMP across nodes and BFD. Needs the fabric router and two or more nodes to be interesting.
+- **Builds:** a Layer3 primary CUDN advertised in the default VRF, a MetalLB pool and BGPAdvertisement to an existing BGPPeer, a VM, and a LoadBalancer Service with a fixed VIP.
+- **Shows:** the same VM reached through the VIP and directly at its own address, over one BGP session that MetalLB and route advertisements share.
+- **Needs:** MetalLB with a BGPPeer to the router; route advertisements; the router must accept the subnet slices and the /32s.
+- **Notes:** ECMP across nodes and BFD need two or more nodes.
 
 ---
 
 ## S7: "I need OpenShift to plug into my EVPN fabric"
 
-### a03-evpn-ip-vrf and a04-evpn-mac-vrf
+### a04-evpn-mac-vrf: Stretch a VM network over EVPN (MAC-VRF)
 
-- **Status:** idea
-- **Catalog:** A-03, A-04
-- **Notes:** need an EVPN-capable fabric (`fabric: evpn`), for example a containerlab topology. a03 routes a primary CUDN into an IP-VRF; a04 stretches a Layer2 network to a host outside the cluster. Confirm the support status for the target OpenShift version before building.
+- **Status:** planned (lab written, [README](../labs/a04-evpn-mac-vrf/README.md); mark available after `just cycle a04-evpn-mac-vrf` passes)
+- **Persona:** network administrator, with the virtualization administrator
+- **Hypervisor equivalent:** an SDN edge bridging an overlay segment onto the data center network, or a VLAN stretched by hardware VTEPs
+- **Catalog:** A-04
+- **Builds:**
+  1. A `VTEP` (Unmanaged) and an `FRRConfiguration` with one default-VRF BGP session to the fabric router
+  2. A primary Layer2 `ClusterUserDefinedNetwork` with `transport: EVPN` and a MAC-VRF, and a `RouteAdvertisements` that ties it to that session
+  3. A VM and a test pod on the network
+- **Shows:** a pod and a VM in the cluster and a host behind the fabric router share one subnet; ARP crosses the fabric, and the router learns the VM's MAC and IP as EVPN type-2 routes.
+- **Needs:** bare metal, OpenShift 4.22+, `components/frr-route-advertisements`, gateway `routingViaHost: true` and `ipForwarding: Global`, OpenShift Virtualization, and an EVPN-capable router (`labs/a04-evpn-mac-vrf/router/evpn-peer.sh` configures a Linux FRR host). Live migration needs two or more nodes.
+- **Variables:**
+
+  | Variable | Default | Meaning |
+  |---|---|---|
+  | `A04_NETWORK` | `purple-net` | Network name; names the VTEP, FRRConfiguration and RouteAdvertisements and is their `network` label |
+  | `A04_NAMESPACE` / `A04_VM_NAME` | `lab-a04-purple` / `purple-vm-01` | Workload namespace (lab-* for the scoped runner) and VM name |
+  | `CLUSTER_BGP_ASN` / `CLUSTER_ROUTER_BGP_ASN` | profile | Cluster and router ASNs (shared) |
+  | `A04_ROUTER_ADDRESS` | required | Router underlay address (BGP peer and VTEP) |
+  | `A04_VTEP_CIDR` | required | Contains exactly one IPv4 address per node, used as its VTEP |
+  | `A04_SUBNET` / `A04_RESERVED_SUBNET` | `198.51.100.0/24` / `198.51.100.240/28` | Stretched segment, and the part kept for hosts outside the cluster |
+  | `A04_EXTERNAL_IP` / `A04_EXTERNAL_MAC` | `198.51.100.241` / `02:00:00:00:04:f1` | Test host behind the router |
+  | `A04_VNI` / `A04_ROUTE_TARGET` | `300` / `64496:300` | MAC-VRF, the same on both sides |
+  | `A04_MTU` | `1400` | Network MTU (underlay MTU minus 50 at most) |
+
+### a03-evpn-ip-vrf: Join an EVPN fabric (routed, IP-VRF)
+
+- **Status:** planned (lab written, [README](../labs/a03-evpn-ip-vrf/README.md); mark available after `just cycle a03-evpn-ip-vrf` passes)
+- **Persona:** network administrator
+- **Hypervisor equivalent:** per-tenant routers connected to the data center's tenant VRFs
+- **Catalog:** A-03
+- **Builds:**
+  1. One FRRConfiguration per tenant with the same default-VRF neighbor (merged into one session per node)
+  2. Per tenant: a namespace, a primary Layer3 `ClusterUserDefinedNetwork` with `transport: EVPN` and an `ipVRF` (L3VNI + route target), and a `RouteAdvertisements` with `targetVRF: auto`
+  3. A VM and a test pod on tenant A, a test pod on tenant B
+- **Shows:** one BGP session carries both tenants as EVPN type-5 routes; each tenant reaches its own subnet behind the router, routed with no NAT, and has no route to the other tenant's.
+- **Needs:** as a04, plus an existing VTEP (a node has one; a04 creates it). `router/evpn-ip-vrf.sh` builds the router side (VRF, L3VNI bridge and VXLAN device, test host per tenant).
+- **Variables:**
+
+  | Variable | Default | Meaning |
+  |---|---|---|
+  | `A03_VTEP` | required | Existing VTEP shared by all EVPN networks |
+  | `A03_ROUTER_ADDRESS` | required | Router's underlay address (BGP peer and VTEP) |
+  | `A03_NETWORK_A` / `A03_NETWORK_B` | `cyan-net` / `pink-net` | Tenant network names |
+  | `A03_NAMESPACE_A` / `A03_NAMESPACE_B` | `lab-a03-cyan` / `lab-a03-pink` | Tenant namespaces |
+  | `A03_VM_NAME` | `cyan-vm-01` | Tenant A's VM |
+  | `A03_SUBNET_A` / `A03_SUBNET_B` | `198.51.100.0/24` / `203.0.113.0/24` | Tenant cluster subnets |
+  | `A03_HOST_SUBNET` | `26` | Per-node slice of each subnet |
+  | `A03_VNI_A` / `A03_VNI_B` | `30040` / `30042` | L3VNIs |
+  | `A03_ROUTE_TARGET_A` / `A03_ROUTE_TARGET_B` | `64496:30040` / `64496:30042` | Route targets, the same on both sides |
+  | `A03_EXTERNAL_A_ROUTER` / `A03_EXTERNAL_A_IP` | `192.0.2.1/26` / `192.0.2.10` | Tenant A's external subnet and test host |
+  | `A03_EXTERNAL_B_ROUTER` / `A03_EXTERNAL_B_IP` | `192.0.2.65/26` / `192.0.2.74` | Tenant B's external subnet and test host |
+  | `A03_MTU` | `1400` | Network MTU |
 
 ---
 

@@ -1,0 +1,99 @@
+id: a04-evpn-mac-vrf
+title: "Stretch a VM network over EVPN (MAC-VRF), the purple network"
+summary: >-
+  A network administrator needs VMs moving off an on-premises hypervisor to
+  keep their IP and MAC, on the same layer-2 segment as the hosts that haven't
+  moved yet. This lab joins the cluster to an EVPN fabric with one underlay BGP
+  session, creates a primary Layer2 network that uses EVPN transport (a
+  MAC-VRF), and shows a VM and a host behind the fabric router sharing one
+  subnet.
+bucket: advanced
+catalog: [A-04]
+topology: sno
+fabric: evpn
+requires:
+  min_ocp: "4.22"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged]
+  # Also needed (checked by verify.sh): bare metal, gatewayConfig.routingViaHost
+  # true and gatewayConfig.ipForwarding Global, and an EVPN-capable router.
+  # router/evpn-peer.sh configures a Linux FRR host as that router.
+  components: [frr-route-advertisements]
+variables:
+  - name: A04_NETWORK
+    default: purple-net
+    description: Name of the network; also names the VTEP, FRRConfiguration and RouteAdvertisements, and is the value of their "network" label (at most 15 characters)
+  - name: A04_NAMESPACE
+    default: lab-a04-purple
+    description: Namespace for the VM and test pod, created by the lab (must start with lab- when running with the scoped lab-runner token)
+  - name: A04_VM_NAME
+    default: purple-vm-01
+    description: Name of the VM on the network
+  - name: A04_ROUTER_ADDRESS
+    default: ""
+    description: Underlay address of the fabric router; the nodes peer with it and it is the router's VTEP (required)
+  - name: A04_VTEP_CIDR
+    default: ""
+    description: CIDR that contains exactly one IPv4 address on each node, used as the node's VTEP, e.g. the node IP as a /32 on a single node (required)
+  - name: A04_SUBNET
+    default: 198.51.100.0/24
+    description: Subnet of the stretched layer-2 segment (the purple network)
+  - name: A04_RESERVED_SUBNET
+    default: 198.51.100.240/28
+    description: Part of A04_SUBNET that OVN never assigns; hosts behind the router use it
+  - name: A04_EXTERNAL_IP
+    default: 198.51.100.241
+    description: Address of the test host behind the router (inside A04_RESERVED_SUBNET)
+  - name: A04_EXTERNAL_MAC
+    default: "02:00:00:00:04:f1"
+    description: MAC of the test host behind the router (locally administered)
+  - name: A04_VNI
+    default: 300
+    description: VXLAN network identifier of the MAC-VRF (unique on the fabric)
+  - name: A04_ROUTE_TARGET
+    default: "64496:300"
+    description: Route target of the MAC-VRF, set the same on the router
+  - name: A04_MTU
+    default: 1400
+    description: MTU of the purple network (at most the underlay MTU minus 50 bytes of VXLAN overhead)
+  - name: A04_VM_IMAGE
+    default: quay.io/containerdisks/fedora:latest
+    description: VM container disk (needs python3)
+  - name: A04_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/python-311:latest
+    description: Test pod image (needs python3 and curl)
+stages:
+  - path: stages/10-underlay
+    wait:
+      - vtep/${A04_NETWORK}-vtep --for=condition=Accepted
+    explain: |
+      Two cluster-level pieces were created. The VTEP ${A04_NETWORK}-vtep tells
+      OVN-Kubernetes which node address to use as the VXLAN tunnel endpoint
+      (one address per node inside ${A04_VTEP_CIDR}). The FRRConfiguration
+      ${A04_NETWORK} adds one BGP session in the default VRF from each node
+      to the fabric router ${A04_ROUTER_ADDRESS} (AS ${CLUSTER_ROUTER_BGP_ASN}).
+      That single session will carry every EVPN network; compare VRF-lite,
+      which needs a VLAN and a BGP session per VRF.
+  - path: stages/20-network
+    wait:
+      - clusteruserdefinednetwork/${A04_NETWORK} --for=condition=NetworkCreated
+      - routeadvertisements/${A04_NETWORK} --for=condition=Accepted
+    explain: |
+      The network ${A04_NETWORK} was created: a primary Layer2
+      ClusterUserDefinedNetwork on ${A04_SUBNET} with transport EVPN and a
+      MAC-VRF (VNI ${A04_VNI}, route target ${A04_ROUTE_TARGET}). Every pod or
+      VM in namespace ${A04_NAMESPACE} is attached to it. The RouteAdvertisements
+      object selected the network and the underlay FRRConfiguration by their
+      network=${A04_NETWORK} label, so
+      OVN-Kubernetes turned on the l2vpn evpn address family toward the router
+      and will advertise every MAC and IP on the network as an EVPN route.
+  - path: stages/30-workloads
+    wait:
+      - pod/client -n ${A04_NAMESPACE} --for=condition=Ready
+      - vm/${A04_VM_NAME} -n ${A04_NAMESPACE} --for=condition=Ready
+    explain: |
+      The VM ${A04_VM_NAME} and a test pod joined ${A04_NETWORK}. Their MAC and IP
+      addresses are now EVPN routes on the fabric router, and the test host
+      behind the router (${A04_EXTERNAL_IP}) is on the same layer-2 segment
+      with no router in between. The VM can take a minute to boot after it
+      reports Ready.

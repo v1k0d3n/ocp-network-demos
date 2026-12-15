@@ -1,0 +1,46 @@
+# A VM on tenant A's network. Its only NIC is on the primary network, so it
+# is reachable from tenant A's subnet behind the router, routed over EVPN.
+# A small web server answers on port 8080.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${A03_VM_NAME}"
+  namespace: "${A03_NAMESPACE_A}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: "${A03_VM_NAME}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              bridge: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${A03_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              runcmd:
+                - mkdir -p /var/lib/a03-web
+                - echo a03-cyan-vm > /var/lib/a03-web/index.html
+                - systemd-run --unit a03-web --working-directory /var/lib/a03-web python3 -m http.server 8080

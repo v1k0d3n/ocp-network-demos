@@ -1,0 +1,18 @@
+# A test pod on the purple network (its primary network, interface ovn-udn1).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: "${A04_NAMESPACE}"
+spec:
+  containers:
+    - name: client
+      image: "${A04_TEST_IMAGE}"
+      command: ["sleep", "infinity"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

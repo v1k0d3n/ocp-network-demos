@@ -1,0 +1,56 @@
+# Guided walkthrough: run with `labs learn a04-evpn-mac-vrf` after deploying.
+title: "${A04_NETWORK}: one layer-2 segment, inside and outside the cluster"
+intro: |
+  The network ${A04_NETWORK} (${A04_SUBNET}) is stretched over EVPN to the fabric
+  router ${A04_ROUTER_ADDRESS}, where a test host (${A04_EXTERNAL_IP}) has
+  not "moved" yet. Predict first, then press Enter.
+steps:
+  - title: "Which address is this node's VTEP?"
+    run: |
+      oc get vtep "${A04_NETWORK}-vtep" -o json \
+        | yq -p json -r '"mode=" + .spec.mode + "  cidrs=" + (.spec.cidrs | join(",")) + "  accepted=" + ((.status.conditions // [])[] | select(.type == "Accepted") | .status + " (" + .reason + ")")'
+    notice: |
+      Unmanaged mode: OVN-Kubernetes didn't assign anything. It found the one
+      address on each node inside ${A04_VTEP_CIDR} and uses it as the source
+      of the node's VXLAN tunnels.
+
+  - title: "How many BGP sessions does EVPN need?"
+    predict: "VRF-lite needs one VLAN and one session per VRF. How many sessions does ${A04_NETWORK} add per node?"
+    run: |
+      oc get bgpsessionstates -n openshift-frr-k8s \
+        -o custom-columns=NODE:.status.node,PEER:.status.peer,VRF:.status.vrf,STATE:.status.bgpStatus
+    notice: |
+      One, in the default VRF (no VRF column) to ${A04_ROUTER_ADDRESS}. Every
+      future EVPN network rides on that same session, told apart by VNI and
+      route target. Any per-VRF sessions you see belong to other networks.
+
+  - title: "The network is defined by its MAC-VRF"
+    run: |
+      oc get clusteruserdefinednetwork "${A04_NETWORK}" -o json \
+        | yq -p json -r '.spec.network | "topology=" + .topology + " role=" + .layer2.role + " transport=" + .transport + "  vni=" + (.evpn.macVRF.vni | tostring) + " rt=" + .evpn.macVRF.routeTarget + "  vtep=" + .evpn.vtep'
+    notice: |
+      VNI ${A04_VNI} and route target ${A04_ROUTE_TARGET} are the same values
+      the router uses for its bridge. That, not an IP route, is what makes this
+      one layer-2 segment.
+
+  - title: "Pod and VM addresses"
+    run: |
+      oc get pod client -n "${A04_NAMESPACE}" -o json \
+        | yq -p json -r '.metadata.annotations["k8s.v1.cni.cncf.io/network-status"] | from_yaml | .[] | select(.interface == "ovn-udn1") | "pod client  " + .ips[0] + "  " + .mac'
+      oc get vmi "${A04_VM_NAME}" -n "${A04_NAMESPACE}" -o json \
+        | yq -p json -r '"vm " + .metadata.name + "  " + .status.interfaces[0].ipAddress + "  " + .status.interfaces[0].mac'
+    notice: |
+      Both are in ${A04_SUBNET}, from OVN's IPAM. The VM's address is
+      persistent: it survives restarts and live migration.
+
+  - title: "Across the fabric, no gateway"
+    predict: "The test host ${A04_EXTERNAL_IP} is outside the cluster. Does the pod need a router to reach it?"
+    run: |
+      if icmp_ping "${A04_NAMESPACE}" client "${A04_EXTERNAL_IP}"; then echo "${A04_EXTERNAL_IP} answered"; else echo "${A04_EXTERNAL_IP} did not answer"; fi
+      oc exec -n "${A04_NAMESPACE}" client -- cat /proc/net/arp
+    notice: |
+      No. The pod ARPed for ${A04_EXTERNAL_IP} directly, and the answer came
+      back over VXLAN from the router's bridge: the ARP table holds the
+      external host's own MAC (${A04_EXTERNAL_MAC}). On the router,
+      `router/evpn-peer.sh status` shows the pod's and VM's MACs as "remote",
+      learned from EVPN type-2 routes, behind this node's VTEP.

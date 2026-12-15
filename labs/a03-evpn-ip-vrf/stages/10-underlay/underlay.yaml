@@ -1,0 +1,41 @@
+# The EVPN underlay, once per tenant: a BGP session in the default VRF from
+# every node to the fabric router. Both objects name the same neighbor, so
+# FRR-K8s merges them (and any other EVPN network's) into ONE session per
+# node. Each tenant has its own object only so that its RouteAdvertisements
+# can select it by the tenant's network label, and so either can be removed
+# without breaking the other.
+#
+# For an IP-VRF network OVN-Kubernetes builds the tenant's VRF BGP router from
+# this default-VRF router (no "vrf:" router named after the network is needed).
+# Nothing is accepted from the router as IPv4 unicast in the default VRF.
+apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: "${A03_NETWORK_A}"
+  namespace: openshift-frr-k8s
+  labels:
+    network: "${A03_NETWORK_A}"
+spec:
+  nodeSelector: {}
+  bgp:
+    routers:
+      - asn: ${CLUSTER_BGP_ASN}
+        neighbors:
+          - address: "${A03_ROUTER_ADDRESS}"
+            asn: ${CLUSTER_ROUTER_BGP_ASN}
+---
+apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: "${A03_NETWORK_B}"
+  namespace: openshift-frr-k8s
+  labels:
+    network: "${A03_NETWORK_B}"
+spec:
+  nodeSelector: {}
+  bgp:
+    routers:
+      - asn: ${CLUSTER_BGP_ASN}
+        neighbors:
+          - address: "${A03_ROUTER_ADDRESS}"
+            asn: ${CLUSTER_ROUTER_BGP_ASN}

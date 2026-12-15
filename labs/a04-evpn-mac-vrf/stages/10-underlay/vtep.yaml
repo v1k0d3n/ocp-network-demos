@@ -1,0 +1,19 @@
+# The VXLAN tunnel endpoint (VTEP) definition. In 4.22 only Unmanaged mode is
+# supported: OVN-Kubernetes does not assign addresses, it looks on each node
+# for an IPv4 address inside these CIDRs (configured as the primary address of
+# an interface) and uses it as that node's VTEP. Each node must match exactly
+# one address, or the VTEP reports a failure.
+#
+# On a single node the node's own address as a /32 works. With several nodes
+# or redundant peers, use a dedicated range on a dummy interface per node
+# (see the README).
+apiVersion: k8s.ovn.org/v1
+kind: VTEP
+metadata:
+  name: "${A04_NETWORK}-vtep"
+  labels:
+    network: "${A04_NETWORK}"
+spec:
+  mode: Unmanaged
+  cidrs:
+    - "${A04_VTEP_CIDR}"

@@ -1,0 +1,27 @@
+# The EVPN underlay: one BGP session in the default VRF from every node to the
+# fabric router. This is the only session EVPN needs, however many networks
+# ride on it. (Compare VRF-lite: one VLAN and one BGP session per VRF.)
+#
+# OVN-Kubernetes reads the neighbors of this default-VRF router and turns on
+# the l2vpn evpn address family for them when a RouteAdvertisements object
+# selects this FRRConfiguration by its network label (stage 20).
+#
+# Nothing is accepted from the router as IPv4 unicast (toReceive defaults to
+# none), so routes the router already carries never reach the node's main
+# routing table. If another FRRConfiguration already defines a default-VRF
+# router on these nodes, CLUSTER_BGP_ASN must match its ASN (FRR-K8s merges them).
+apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: "${A04_NETWORK}"
+  namespace: openshift-frr-k8s
+  labels:
+    network: "${A04_NETWORK}"
+spec:
+  nodeSelector: {}
+  bgp:
+    routers:
+      - asn: ${CLUSTER_BGP_ASN}
+        neighbors:
+          - address: "${A04_ROUTER_ADDRESS}"
+            asn: ${CLUSTER_ROUTER_BGP_ASN}

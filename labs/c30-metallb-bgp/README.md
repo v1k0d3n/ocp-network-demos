@@ -1,0 +1,48 @@
+# c30-metallb-bgp: LoadBalancer VIPs for VMs on a CUDN (MetalLB BGP)
+
+A VM on a routed user-defined network, reachable from outside two ways, over
+**one** BGP session per node:
+
+- **Via the VIP.** MetalLB assigns `C30_VIP` from a dedicated pool and announces it as a /32.
+  The VIP follows the VM by name, so it stays the same when the VM's address changes.
+- **Directly.** RouteAdvertisements announces each node's slice of the network, so the router
+  can reach the VM's own address with no NAT.
+
+```mermaid
+flowchart LR
+  client[client] --> router["upstream router<br/>C30_ROUTER_ADDRESS"]
+  router -- "eBGP: VIP /32 + network slice" --- node
+  subgraph node["OpenShift node · FRR-K8s"]
+    svc["Service type LoadBalancer<br/>C30_VIP"] --> vm["VM C30_VM_NAME<br/>on C30_NETWORK (Layer3, primary)"]
+  end
+```
+
+## What it builds
+
+| Stage | Objects |
+|---|---|
+| `10-network` | Namespace, Layer3 primary CUDN, FRRConfiguration (neighbor = the router), RouteAdvertisements (PodNetwork, default VRF) |
+| `20-vip` | IPAddressPool (`autoAssign: false`), BGPAdvertisement to the existing `C30_BGP_PEER` |
+| `30-workloads` | VM with a web server on 8080, Service type LoadBalancer selecting `vm.kubevirt.io/name` |
+
+## Before you start
+
+- MetalLB is installed with an instance, and a BGPPeer to the router already exists (`C30_BGP_PEER`).
+  The lab only adds a pool and an advertisement for that peer.
+- Route advertisements are enabled.
+- The lab's FRRConfiguration and the BGPPeer describe the **same** neighbor. FRR-K8s merges them
+  into one session, so the ASNs must match (`CLUSTER_BGP_ASN` = the BGPPeer's `myASN`).
+- **The router must accept both prefixes.** If it filters what it imports, allow `C30_SUBNET`
+  up to /`C30_HOST_SUBNET`, and `C30_VIP_POOL` up to /32. Otherwise the cluster announces
+  both and nothing outside can reach them.
+
+## Talking points
+
+- MetalLB and route advertisements both write to FRR-K8s. Plan them together: one neighbor, one ASN, one session.
+- A Layer3 network gives a VM a new address when it restarts (per-node slices). The VIP hides that; the direct path doesn't.
+- The Service's endpoint shows the VM pod's default-network IP. OVN-Kubernetes delivers the traffic on the primary UDN.
+
+## Limits
+
+- One node here, so there's no ECMP across nodes; BFD isn't configured.
+- `verify` checks the cluster side. Set `C30_CLIENT_SSH` to a host routed through the router (`user@host`, or `local` for the machine running verify) to also test both paths end to end.

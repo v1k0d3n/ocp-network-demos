@@ -1,0 +1,27 @@
+# The VIP pool. autoAssign is off so the pool only serves Services that ask
+# for it by name; other LoadBalancer Services keep using your other pools.
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: "${C30_NETWORK}"
+  namespace: metallb-system
+  labels:
+    network: "${C30_NETWORK}"
+spec:
+  addresses:
+    - "${C30_VIP_POOL}"
+  autoAssign: false
+---
+# Announce each address in the pool as a /32 to the existing peer only.
+apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: "${C30_NETWORK}"
+  namespace: metallb-system
+  labels:
+    network: "${C30_NETWORK}"
+spec:
+  ipAddressPools:
+    - "${C30_NETWORK}"
+  peers:
+    - "${C30_BGP_PEER}"
