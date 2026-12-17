@@ -29,7 +29,7 @@ for lab in labs:
     if lab not in index:
         errors.append(f"labs/{lab} is not in the pattern index in docs/patterns.md")
     elif index[lab] != "available":
-        notes.append(f"labs/{lab} exists but its pattern is '{index[lab]}'; mark it available once it passes `just cycle`")
+        notes.append(f"labs/{lab} exists but its pattern is '{index[lab]}'; mark it available once it passes `just cycle` (or `labs verify` on a deployed lab that shares fabric state)")
 for lab, status in index.items():
     if status not in ("available", "planned", "idea"):
         errors.append(f"pattern {lab}: unknown status '{status}'")

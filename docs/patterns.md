@@ -15,7 +15,7 @@ is listed here and that every pattern marked **available** has a lab.
 | Field | Meaning |
 |---|---|
 | **Lab** | The lab id and directory under `labs/`. Starts with the main catalog ID. |
-| **Status** | `available` (lab exists and passes `labs verify`), `planned` (designed here, not built yet), or `idea` (worth doing, not designed). |
+| **Status** | `available` (lab exists and passes `labs verify`), `planned` (designed here, not built yet), or `idea` (worth doing, not designed). A lab becomes available after `just cycle <id>` passes (deploy, verify, destroy), or, for labs that share state with a fabric router or another lab and are left deployed, after `labs verify <id>` passes on a deployed lab; the status line says which and when. |
 | **Persona** | Who asks: administrator, network administrator, security administrator, developer, or VM owner. |
 | **Hypervisor equivalent** | The generic concept an administrator already knows (virtual switch, VLAN-backed VM network, distributed firewall...). Never a product name. |
 | **Builds** | What the lab creates, in the order of its stages. |
@@ -65,11 +65,11 @@ is listed here and that every pattern marked **available** has a lab.
 | S4 | `c31-vm-dns-names` | DNS names for VMs | idea | sno | none |
 | S5 | `c40-troubleshooting` | Flow visibility and path tracing | planned | sno | none |
 | S6 | `a01-bgp-route-advertisements` | Routable VM networks with BGP, no NAT | planned | sno | router |
-| S6 | `a02-vrf-lite` | Tenant networks in separate VRFs | idea | sno | router |
-| S6 | `c30-metallb-bgp` | Routed load-balancer VIPs with BGP | planned | sno | router |
-| S7 | `a03-evpn-ip-vrf` | Join an EVPN fabric (routed, IP-VRF) | planned | sno | evpn |
-| S7 | `a04-evpn-mac-vrf` | Stretch a VM network over EVPN (MAC-VRF) | planned | sno | evpn |
-| S7 | `a05-srv6-l3vpn` | SRv6 L3VPN on the node with OpenPERouter | planned | sno | srv6 |
+| S6 | `a02-vrf-lite` | Tenant networks in separate VRFs | planned | sno | router |
+| S6 | `c30-metallb-bgp` | Routed load-balancer VIPs with BGP | **available** | sno | router |
+| S7 | `a03-evpn-ip-vrf` | Join an EVPN fabric (routed, IP-VRF) | **available** | sno | evpn |
+| S7 | `a04-evpn-mac-vrf` | Stretch a VM network over EVPN (MAC-VRF) | **available** | sno | evpn |
+| S7 | `a05-srv6-l3vpn` | SRv6 L3VPN on the node with OpenPERouter | **available** | sno | srv6 |
 | S8 | `a12-sriov-vm` | SR-IOV for high-throughput VMs | idea | hardware | none |
 
 Stories S1–S8 are the user stories in the talk's use-case catalog. S9
@@ -82,7 +82,7 @@ labs.
 
 ### c02-localnet-vlan: VLAN-backed VM network on the shared uplink
 
-- **Status:** planned (lab written, [README](../labs/c02-localnet-vlan/README.md); mark available after `just cycle c02-localnet-vlan` passes)
+- **Status:** planned (lab written, [README](../labs/c02-localnet-vlan/README.md); not run yet. Mark available after `just cycle c02-localnet-vlan` passes)
 - **Persona:** administrator (with the network administrator providing a trunk port)
 - **Hypervisor equivalent:** a VLAN-backed VM network on a distributed virtual switch
 - **Catalog:** C-02, C-05
@@ -265,7 +265,7 @@ labs.
 
 ### c33-egress-control: Fixed egress source IP and destination allowlist
 
-- **Status:** planned
+- **Status:** planned (EgressIP part prototyped on the reference cluster for a CUDN's pods and VMs; lab and EgressFirewall part not written yet)
 - **Persona:** security administrator
 - **Hypervisor equivalent:** NAT rules on the edge, and outbound firewall rules per app
 - **Catalog:** C-33, C-34
@@ -301,7 +301,7 @@ labs.
 
 ### a01-bgp-route-advertisements: Routable VM networks with BGP
 
-- **Status:** planned
+- **Status:** planned (the mechanism is shown inside `c30-metallb-bgp` and `a03-evpn-ip-vrf`; no standalone lab yet)
 - **Persona:** network administrator
 - **Hypervisor equivalent:** an SDN edge router advertising tenant segments into the data center
 - **Catalog:** A-01, A-06
@@ -319,13 +319,13 @@ labs.
 
 ### a02-vrf-lite: Tenant networks in separate VRFs
 
-- **Status:** idea
+- **Status:** planned (working prototype on the reference cluster: four Layer2 CUDNs, each in its own VRF with a BGP session over its own VLAN to an FRR router; lab not written yet. Known issue: the VLAN interface's VRF binding must survive a node reboot)
 - **Catalog:** A-02, A-07
 - **Notes:** two CUDNs advertised over per-VRF BGP sessions (one VLAN per VRF). Builds on a01 and the fabric router.
 
 ### c30-metallb-bgp: Routed load-balancer VIPs with BGP
 
-- **Status:** planned
+- **Status:** available ([lab](../labs/c30-metallb-bgp/README.md); `labs verify` 10/10 on a deployed lab, 2026-12-16, including a LAN client through the upstream firewall)
 - **Catalog:** C-30
 - **Builds:** a Layer3 primary CUDN advertised in the default VRF, a MetalLB pool and BGPAdvertisement to an existing BGPPeer, a VM, and a LoadBalancer Service with a fixed VIP.
 - **Shows:** the same VM reached through the VIP and directly at its own address, over one BGP session that MetalLB and route advertisements share.
@@ -338,7 +338,7 @@ labs.
 
 ### a04-evpn-mac-vrf: Stretch a VM network over EVPN (MAC-VRF)
 
-- **Status:** planned (lab written, [README](../labs/a04-evpn-mac-vrf/README.md); mark available after `just cycle a04-evpn-mac-vrf` passes)
+- **Status:** available ([lab](../labs/a04-evpn-mac-vrf/README.md); `labs verify` 11/11 on a deployed lab, 2026-12-16. Left deployed: a03 shares its VTEP)
 - **Persona:** network administrator, with the virtualization administrator
 - **Hypervisor equivalent:** an SDN edge bridging an overlay segment onto the data center network, or a VLAN stretched by hardware VTEPs
 - **Catalog:** A-04
@@ -364,7 +364,7 @@ labs.
 
 ### a05-srv6-l3vpn: SRv6 L3VPN on the node with OpenPERouter
 
-- **Status:** planned (lab written, [README](../labs/a05-srv6-l3vpn/README.md))
+- **Status:** available ([lab](../labs/a05-srv6-l3vpn/README.md); `labs verify` 15/15 on a deployed lab, 2026-12-16, including a LAN client through the upstream firewall)
 - **Catalog:** A-08
 - **Builds:** OpenPERouter as an SRv6 PE on the node: IS-IS and a uSID locator on a dedicated underlay VLAN, plus BGP VPNv4 with SRv6 SIDs to the fabric router. Also one L3VPN bound to a Layer2 primary CUDN through the router's veth (in the CUDN's VRF), and a CNF pod.
 - **Shows:** a routed tenant network extended over SRv6 with no VLAN per tenant and no VXLAN; optionally reached from the LAN through a firewall in both directions.
@@ -374,7 +374,7 @@ labs.
 
 ### a03-evpn-ip-vrf: Join an EVPN fabric (routed, IP-VRF)
 
-- **Status:** planned (lab written, [README](../labs/a03-evpn-ip-vrf/README.md); mark available after `just cycle a03-evpn-ip-vrf` passes)
+- **Status:** available ([lab](../labs/a03-evpn-ip-vrf/README.md); `labs verify` 17/17 on a deployed lab, 2026-12-16)
 - **Persona:** network administrator
 - **Hypervisor equivalent:** per-tenant routers connected to the data center's tenant VRFs
 - **Catalog:** A-03
