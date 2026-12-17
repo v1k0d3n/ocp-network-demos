@@ -32,7 +32,7 @@
 #   A05_ROUTER_VRF_TABLE       required: kernel table of the VRF (unique)
 #   A05_EXTERNAL_ROUTER        required: router address on the test subnet (CIDR)
 #   A05_EXTERNAL_IP            required: test host address on that subnet
-#   A05_LAN_GATEWAY / A05_LAN_GATEWAY_DEV   optional, see above
+#   A05_LAN_GATEWAY / A05_LAN_GATEWAY_DEV   optional: a LAN gateway (and the router device toward it) for the VRF default route
 #
 # The router runs FRR 10.x with bgpd, isisd and zebra (isisd is started here
 # if the frr service did not start it), iproute2, python3 and systemd. Nothing

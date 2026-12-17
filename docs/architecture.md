@@ -4,7 +4,7 @@
 
 | Piece | What it is |
 |---|---|
-| `bin/labs` | The only entry point: menu, list, info, render, export, plan, deploy, learn, topology, verify, status, destroy, inventory, new, doctor, bootstrap, token (`labs --help`). |
+| `bin/labs` | The only entry point: menu, list, info, env, render, export, plan, deploy, learn, topology, verify, status, destroy, inventory, new, doctor, bootstrap, token (`labs --help`). |
 | Labs | Self-contained folders of plain Kustomize plus metadata (`lab.yml`). |
 | Environment profile | `envs/<name>.env`: every cluster-specific value. Never committed. |
 | Bootstrap | Admin-only, once per cluster: `lab-system`, the `lab-runner` ServiceAccount, RBAC, admission guardrail. |

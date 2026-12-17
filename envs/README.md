@@ -8,6 +8,10 @@ variable you want to override.
   only** (RFC 5737 / RFC 3849 addresses, RFC 5398 ASNs, `example.com`).
 - Create your own with `cp envs/example.env envs/local.env` and edit it.
   Everything in `envs/` except this README and `example.env` is git-ignored.
+- Start a lab's section with `bin/labs env <id> >> envs/local.env`: it appends
+  the lab's variables, required ones active (with your current value, if any)
+  and the rest commented out with their defaults, plus any router-script and
+  verify-only variables. `bin/labs info <id>` shows the values in effect.
 - Select a profile with `OND_ENV=<name>` (looks for `envs/<name>.env`) or
   `OND_ENV=/path/to/file.env`. The default is `envs/local.env` when it exists,
   otherwise `envs/example.env`.

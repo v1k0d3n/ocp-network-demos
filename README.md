@@ -40,6 +40,7 @@ sudo on an FRR host for the labs that need a fabric router
 cp envs/example.env envs/local.env    # then edit for your cluster
 bin/labs doctor                       # check tools and cluster access
 bin/labs list
+bin/labs env <id> >> envs/local.env   # a lab's variables, ready to fill in
 bin/labs inventory                    # what networking is already on the cluster, and who owns it
 bin/labs info c21-udn-tenant-isolation
 bin/labs plan c21-udn-tenant-isolation  # create / update / CONFLICT per object

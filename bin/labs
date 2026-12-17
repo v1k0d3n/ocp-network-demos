@@ -4,6 +4,7 @@
 #   labs                     interactive menu
 #   labs list                list labs (discovered from labs/*/lab.yml)
 #   labs info <id>           what the lab is, its variables, and what it will create
+#   labs env <id>            print the lab's profile variables, ready to paste into envs/local.env
 #   labs render <id>         print the fully rendered manifests (nothing is applied)
 #   labs export <id>         write rendered manifests to out/<env>/<id>/ (for GitOps)
 #   labs plan <id>           show what deploy would create/update; flags CONFLICTs
@@ -29,7 +30,7 @@ export OND_ROOT
 # shellcheck source=lib/learn.sh
 . "$OND_ROOT/lib/learn.sh"
 
-usage() { sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 wait_timeout="${OND_WAIT_TIMEOUT:-300s}"
 
@@ -72,6 +73,61 @@ cmd_info() {
   printf '\n  README: %s\n' "labs/$id/README.md"
   [ ! -f "$dir/learn/walkthrough.yml" ] || printf '  Learn:  labs learn %s  (after deploy)\n' "$id"
   printf '\n'
+}
+
+# env <id>: the lab's variables as profile lines. Required ones (no default)
+# are active, with your profile's value if it has one; the rest are commented
+# out with their defaults. Router-script and verify-only variables follow.
+cmd_env() {
+  require_cmd yq
+  local id="${1:-}" dir n i name def desc val prefix extra f
+  dir="$(lab_dir "$id")"; id="$(basename "$dir")"
+  load_env
+  prefix="$(printf '%s' "${id%%-*}" | tr '[:lower:]' '[:upper:]')_"
+  q() { case "$1" in *[[:space:]]*) printf '"%s"' "$1" ;; *) printf '%s' "$1" ;; esac; }
+  printf '# ---------- %s: %s ----------\n' "$id" "$(lab_get "$id" '.title')"
+  printf '# From labs/%s/lab.yml. Set the active lines; uncomment others to override a default.\n' "$id"
+  n="$(yq -r '.variables // [] | length' "$dir/lab.yml")"
+  for pass in required optional; do
+    i=0
+    while [ "$i" -lt "$n" ]; do
+      name="$(yq -r ".variables[$i].name" "$dir/lab.yml")"
+      def="$(yq -r ".variables[$i].default // \"\"" "$dir/lab.yml")"
+      desc="$(yq -r ".variables[$i].description // \"\" | sub(\"\n\"; \" \")" "$dir/lab.yml")"
+      i=$((i + 1))
+      if [ -z "$def" ] && [ "$pass" = required ]; then
+        val="${!name:-}"
+        printf '# %s\n%s=%s\n' "$desc" "$name" "$(q "$val")"
+      elif [ -n "$def" ] && [ "$pass" = optional ]; then
+        printf '# %s=%s    # %s\n' "$name" "$(q "$def")" "$desc"
+      fi
+    done
+  done
+  for f in "$dir"/router/*.sh; do
+    [ -f "$f" ] || continue
+    extra="$(awk -v p="$prefix" '
+      function flush() { if (n) for (k = 1; k <= n; k++) print names[k] "\t" desc; n = 0 }
+      /^set -/ { flush(); exit }
+      match($0, "^#   " p "[A-Z0-9_]+( / " p "[A-Z0-9_]+)*") {
+        flush(); head = substr($0, 5, RLENGTH - 4); desc = substr($0, RLENGTH + 1)
+        sub(/^[ ]+/, "", desc); n = split(head, parts, " / "); for (k = 1; k <= n; k++) names[k] = parts[k]; next }
+      n && /^#[ ]{6,}[^ ]/ { line = $0; sub(/^#[ ]+/, "", line); desc = desc " " line; next }
+      { flush() }
+      END { flush() }' "$f")"
+    [ -n "$extra" ] || continue
+    printf '# router script (labs/%s/router/%s; see its header)\n' "$id" "$(basename "$f")"
+    printf '%s\n' "$extra" | while IFS="$(printf '\t')" read -r name desc; do printf '# %s=    # %s\n' "$name" "$desc"; done
+    seen="${seen:-} $(printf '%s\n' "$extra" | cut -f1 | tr '\n' ' ')"
+  done
+  if [ -f "$dir/verify.sh" ]; then
+    extra="$(grep -oE "\\\$\{${prefix}[A-Z0-9_]+:-" "$dir/verify.sh" | sed 's/^\${//; s/:-$//' | sort -u)"
+    for name in $extra; do
+      yq -e ".variables[] | select(.name == \"$name\")" "$dir/lab.yml" >/dev/null 2>&1 && continue
+      case " ${seen:-} " in *" $name "*) continue ;; esac
+      [ -n "${hdr:-}" ] || { printf '# verify only (labs %s verify)\n' "$id"; hdr=1; }
+      printf '# %s=\n' "$name"
+    done
+  fi
 }
 
 cmd_render() { require_cmd yq oc; load_env; render_lab "$(basename "$(lab_dir "${1:-}")")"; }
@@ -280,7 +336,7 @@ cmd_menu() {
   sel="$(choose "Select a lab:" "${labels[@]}")"
   id="${sel%%  -  *}"
   cmd_info "$id"
-  action="$(choose "Action for $id:" plan deploy learn topology verify status render destroy readme quit)"
+  action="$(choose "Action for $id:" plan deploy learn topology verify status env render destroy readme quit)"
   case "$action" in
     readme) ${PAGER:-less} "$(lab_dir "$id")/README.md" ;;
     quit|"") ;;
@@ -291,7 +347,7 @@ cmd_menu() {
 main() {
   local cmd="${1:-menu}"; shift || true
   case "$cmd" in
-    list|info|render|export|plan|deploy|learn|topology|verify|status|destroy|inventory|new|doctor|bootstrap|token|menu) "cmd_$cmd" "$@" ;;
+    list|info|env|render|export|plan|deploy|learn|topology|verify|status|destroy|inventory|new|doctor|bootstrap|token|menu) "cmd_$cmd" "$@" ;;
     -h|--help|help) usage ;;
     *) usage; exit 1 ;;
   esac
