@@ -56,18 +56,19 @@ Addresses are examples; `labs topology c21-udn-tenant-isolation` shows yours.
 
 ## Run it
 ```bash
-labs info c21-udn-tenant-isolation      # what will be created
-labs deploy c21-udn-tenant-isolation
-labs verify c21-udn-tenant-isolation
-labs destroy c21-udn-tenant-isolation
+bin/labs env c21-udn-tenant-isolation >> envs/local.env   # once: then fill in anything marked required
+bin/labs info c21-udn-tenant-isolation  # what will be created
+bin/labs deploy c21-udn-tenant-isolation
+bin/labs verify c21-udn-tenant-isolation
+bin/labs destroy c21-udn-tenant-isolation
 ```
 
 ## Learn it
 
 ```bash
-labs deploy c21-udn-tenant-isolation --step   # pause after each stage, with an explanation
-labs topology c21-udn-tenant-isolation        # live networks, pods and interfaces
-labs learn c21-udn-tenant-isolation           # 7-step guided walkthrough: predict, run, notice
+bin/labs deploy c21-udn-tenant-isolation --step  # pause after each stage, with an explanation
+bin/labs topology c21-udn-tenant-isolation       # live networks, pods and interfaces
+bin/labs learn c21-udn-tenant-isolation          # 7-step guided walkthrough: predict, run, notice
 ```
 
 ## What to look at

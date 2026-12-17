@@ -28,10 +28,11 @@ Topology, operators, components, and profile variables (see `labs info __LAB_ID_
 
 ## Run it
 ```bash
-labs info __LAB_ID__
-labs deploy __LAB_ID__
-labs verify __LAB_ID__
-labs destroy __LAB_ID__
+bin/labs env __LAB_ID__ >> envs/local.env   # once: then fill in anything marked required
+bin/labs info __LAB_ID__
+bin/labs deploy __LAB_ID__
+bin/labs verify __LAB_ID__
+bin/labs destroy __LAB_ID__
 ```
 
 ## Fabric router (only if `fabric` isn't `none`)
@@ -43,9 +44,9 @@ list its extra variables in its header, and point readers to
 
 ## Learn it
 ```bash
-labs deploy __LAB_ID__ --step   # explanation after each stage
-labs topology __LAB_ID__        # live networks, pods and interfaces
-labs learn __LAB_ID__           # guided walkthrough (learn/walkthrough.yml)
+bin/labs deploy __LAB_ID__ --step  # explanation after each stage
+bin/labs topology __LAB_ID__       # live networks, pods and interfaces
+bin/labs learn __LAB_ID__          # guided walkthrough (learn/walkthrough.yml)
 ```
 
 ## What to look at

@@ -58,12 +58,13 @@ flowchart LR
 ## Run it
 
 ```bash
+bin/labs env c30-metallb-bgp >> envs/local.env   # once: then fill in anything marked required
 labs/c30-metallb-bgp/router/bgp-peer.sh show    # only with an FRR router: review
 labs/c30-metallb-bgp/router/bgp-peer.sh apply   # add the nodes as neighbors
-labs deploy c30-metallb-bgp
-labs verify c30-metallb-bgp
+bin/labs deploy c30-metallb-bgp
+bin/labs verify c30-metallb-bgp
 labs/c30-metallb-bgp/router/bgp-peer.sh status  # the router's view, and the VIP from the router
-labs destroy c30-metallb-bgp
+bin/labs destroy c30-metallb-bgp
 labs/c30-metallb-bgp/router/bgp-peer.sh remove
 ```
 

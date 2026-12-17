@@ -65,14 +65,15 @@ flowchart LR
 ## Run it
 
 ```bash
-labs/a05-srv6-l3vpn/router/srv6-pe.sh show     # review the router commands
-labs/a05-srv6-l3vpn/router/srv6-pe.sh apply    # router side
-labs deploy a05-srv6-l3vpn                     # cluster side (cluster-admin)
-labs verify a05-srv6-l3vpn                     # PE, sessions, routes, traffic both ways
-labs learn a05-srv6-l3vpn
+bin/labs env a05-srv6-l3vpn >> envs/local.env   # once: then fill in anything marked required
+labs/a05-srv6-l3vpn/router/srv6-pe.sh show   # review the router commands
+labs/a05-srv6-l3vpn/router/srv6-pe.sh apply  # router side
+bin/labs deploy a05-srv6-l3vpn               # cluster side (cluster-admin)
+bin/labs verify a05-srv6-l3vpn               # PE, sessions, routes, traffic both ways
+bin/labs learn a05-srv6-l3vpn
 labs/a05-srv6-l3vpn/router/srv6-pe.sh status
 
-labs destroy a05-srv6-l3vpn
+bin/labs destroy a05-srv6-l3vpn
 labs/a05-srv6-l3vpn/router/srv6-pe.sh remove
 ```
 

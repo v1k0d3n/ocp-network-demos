@@ -80,11 +80,12 @@ Set these in `envs/local.env`. All defaults are documentation values.
 
 ## Run it
 ```bash
-labs plan c02-localnet-vlan
-labs deploy c02-localnet-vlan --step
-labs verify c02-localnet-vlan
-labs learn c02-localnet-vlan
-labs destroy c02-localnet-vlan
+bin/labs env c02-localnet-vlan >> envs/local.env   # once: then fill in anything marked required
+bin/labs plan c02-localnet-vlan
+bin/labs deploy c02-localnet-vlan --step
+bin/labs verify c02-localnet-vlan
+bin/labs learn c02-localnet-vlan
+bin/labs destroy c02-localnet-vlan
 ```
 
 ## Learn it

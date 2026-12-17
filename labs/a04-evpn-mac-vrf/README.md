@@ -114,15 +114,16 @@ No FRR host yet? [docs/fabric-router.md](../../docs/fabric-router.md) covers ins
 ## Run it
 
 ```bash
-labs/a04-evpn-mac-vrf/router/evpn-peer.sh show     # review the router commands
-labs/a04-evpn-mac-vrf/router/evpn-peer.sh apply    # router side
-bin/labs deploy a04-evpn-mac-vrf                   # cluster side
+bin/labs env a04-evpn-mac-vrf >> envs/local.env   # once: then fill in anything marked required
+labs/a04-evpn-mac-vrf/router/evpn-peer.sh show    # review the router commands
+labs/a04-evpn-mac-vrf/router/evpn-peer.sh apply   # router side
+bin/labs deploy a04-evpn-mac-vrf                  # cluster side
 bin/labs verify a04-evpn-mac-vrf
-bin/labs learn a04-evpn-mac-vrf                    # guided walkthrough
-labs/a04-evpn-mac-vrf/router/evpn-peer.sh status   # the router's view
+bin/labs learn a04-evpn-mac-vrf                   # guided walkthrough
+labs/a04-evpn-mac-vrf/router/evpn-peer.sh status  # the router's view
 
 bin/labs destroy a04-evpn-mac-vrf
-labs/a04-evpn-mac-vrf/router/evpn-peer.sh remove   # also deletes the node neighbors: remove a03 first
+labs/a04-evpn-mac-vrf/router/evpn-peer.sh remove  # also deletes the node neighbors: remove a03 first
 ```
 
 `verify.sh` checks the cluster prerequisites, the VTEP, the underlay session,

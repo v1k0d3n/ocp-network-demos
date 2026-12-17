@@ -132,12 +132,13 @@ sure the nodes are EVPN neighbors in the default VRF.
 ## Run it
 
 ```bash
-labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh show     # review the router commands
-labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh apply    # router side
-bin/labs deploy a03-evpn-ip-vrf                     # cluster side
+bin/labs env a03-evpn-ip-vrf >> envs/local.env   # once: then fill in anything marked required
+labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh show    # review the router commands
+labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh apply   # router side
+bin/labs deploy a03-evpn-ip-vrf                    # cluster side
 bin/labs verify a03-evpn-ip-vrf
 bin/labs learn a03-evpn-ip-vrf
-labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh status   # type-5 routes, tenant tables
+labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh status  # type-5 routes, tenant tables
 
 bin/labs destroy a03-evpn-ip-vrf
 labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh remove
