@@ -92,4 +92,6 @@ Containerfile            lab-runner image with all labs and tools
 
 Early scaffold. The framework, guardrails, and the first lab
 (`c21-udn-tenant-isolation`) are in place; the in-cluster router fabric
-(`components/fabric-router`) is a design stub.
+(`components/fabric-router`) is a design stub. Until then, labs that need an
+external router use an FRR host you install; see
+[docs/fabric-router.md](docs/fabric-router.md).

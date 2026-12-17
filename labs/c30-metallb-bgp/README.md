@@ -35,6 +35,9 @@ flowchart LR
 - **The router must accept both prefixes.** If it filters what it imports, allow `C30_SUBNET`
   up to /`C30_HOST_SUBNET`, and `C30_VIP_POOL` up to /32. Otherwise the cluster announces
   both and nothing outside can reach them.
+- **No router?** A Fedora host with FRR works: see [docs/fabric-router.md](../../docs/fabric-router.md), then
+  `router/bgp-peer.sh` adds the nodes as neighbors (`C30_NODE_ADDRESSES`). Set
+  `C30_ROUTER_ADDRESS`/`C30_ROUTER_ASN` to that host.
 
 ## Talking points
 

@@ -100,7 +100,7 @@ spec:
 
 Don't destroy whatever owns the VTEP while this lab is deployed.
 
-**Fabric:** an EVPN router with an L3VNI per tenant. For a Linux host with FRR,
+**Fabric:** an EVPN router with an L3VNI per tenant (no FRR host yet? see [docs/fabric-router.md](../../docs/fabric-router.md)). For a Linux host with FRR,
 `router/evpn-ip-vrf.sh` builds both tenants from your profile: a VRF (table =
 L3VNI), a bridge and VXLAN device for the L3VNI, a test host with a small web
 server on its own external subnet, and a `router bgp <asn> vrf <tenant>` that

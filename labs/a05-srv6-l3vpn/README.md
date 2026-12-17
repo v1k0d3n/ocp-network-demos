@@ -36,7 +36,7 @@ flowchart LR
   - No gateway, DHCP or RA on it. It is a private link.
   - Jumbo frames end to end (`A05_UNDERLAY_MTU`): SRv6 adds 40+ bytes.
   - The node only routes on it and sends no BPDUs, so spanning tree is unaffected.
-- **Fabric router.** FRR 10.x with isisd: `router/srv6-pe.sh` starts isisd if the FRR service didn't. The locator must sit in the same /32 uSID block as `A05_LOCATOR`.
+- **Fabric router.** FRR 10.x with isisd (installing FRR on Fedora: [docs/fabric-router.md](../../docs/fabric-router.md)): `router/srv6-pe.sh` starts isisd if the FRR service didn't. The locator must sit in the same /32 uSID block as `A05_LOCATOR`.
 - **Kernel.** OpenPERouter recommends 5.18+. RHEL 9's 5.14 has the needed SRv6 behaviors backported (H.Encaps.Red, End.DT4/DT46, uSID next-csid).
 - **For the LAN path through a firewall**, the gateway must:
   - learn `A05_SUBNET` from the fabric router (BGP, and allow it in any import filter), and

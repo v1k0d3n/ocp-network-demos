@@ -88,6 +88,7 @@ host with FRR (a VM is fine), `router/evpn-peer.sh` sets it up from your
 profile: a bridge and VXLAN device for the VNI, a test host in a network
 namespace, and EVPN-only BGP neighbors for the nodes. With a hardware fabric,
 configure the same VNI and route target on your leaf and skip the script.
+No FRR host yet? [docs/fabric-router.md](../../docs/fabric-router.md) covers installing FRR on Fedora and `router/base.sh`.
 
 **Profile (`envs/local.env`):**
 
