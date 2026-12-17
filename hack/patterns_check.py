@@ -13,7 +13,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PATTERNS = ROOT / "docs" / "patterns.md"
-ROW = re.compile(r"^\|\s*S\d+\s*\|\s*`([a-z0-9-]+)`\s*\|[^|]*\|\s*\**([a-z]+)\**\s*\|")
+# The lab cell is `id` or [`id`](../labs/id/); the pattern cell may be a link.
+ROW = re.compile(r"^\|\s*S\d+\s*\|\s*\[?`([a-z0-9-]+)`(?:\]\([^)]*\))?\s*\|[^|]*\|\s*\**([a-z]+)\**\s*\|")
 
 index = {}
 for line in PATTERNS.read_text().splitlines():
@@ -35,6 +36,12 @@ for lab, status in index.items():
         errors.append(f"pattern {lab}: unknown status '{status}'")
     if status == "available" and lab not in labs:
         errors.append(f"pattern {lab} is marked available but labs/{lab} doesn't exist")
+
+# Every lab in the index links to its folder, so readers can go straight to it.
+text = PATTERNS.read_text()
+for lab in labs:
+    if lab in index and f"[`{lab}`](../labs/{lab}/)" not in text:
+        errors.append(f"pattern index: link {lab} to its lab, as [`{lab}`](../labs/{lab}/)")
 
 for n in notes:
     print(f"note: {n}")

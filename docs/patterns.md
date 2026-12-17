@@ -45,32 +45,35 @@ is listed here and that every pattern marked **available** has a lab.
 
 ## Pattern index
 
+A linked lab id opens that lab's folder (its README explains how to run it);
+a pattern name jumps to its details below.
+
 | Story | Lab | Pattern | Status | Topology | Fabric |
 |---|---|---|---|---|---|
-| S1 | `c02-localnet-vlan` | VLAN-backed VM network on the shared uplink | planned | sno | none |
-| S1 | `c03-localnet-dedicated-uplink` | VLAN-backed VM network on a dedicated NIC or bond | planned | hardware | none |
-| S1 | `c04-linux-bridge-vlan` | Classic Linux bridge VM network, compared with Localnet | planned | hardware | none |
-| S1 | `c06-l2-private-network` | Private VM network with no uplink | planned | sno | none |
-| S1 | `c08-nmstate-safe-rollback` | Host networking as code, with automatic rollback | planned | sno | none |
-| S2 | `c13-static-ip-and-mac` | Static IPs and managed MAC addresses for VMs | planned | sno | none |
-| S2 | `c14-persistent-ip-live-migration` | VM keeps its IP through live migration | planned | multi-node | none |
-| S2 | `c16-nic-hotplug-and-link-state` | Add, swap and disconnect VM NICs while running | planned | sno | none |
-| S2 | `c11-live-migration-network` | Dedicated live-migration network | idea | hardware | none |
-| S3 | `c21-udn-tenant-isolation` | Tenant isolation with overlapping subnets | **available** | sno | none |
-| S3 | `c22-layered-segmentation` | Micro-segmentation with an administrator guardrail | planned | sno | none |
-| S3 | `c24-vlan-network-firewall` | Firewalling and port isolation on VLAN networks | planned | sno | none |
-| S3 | `c26-policy-audit-logging` | Audit log of allowed and denied flows | idea | sno | none |
-| S4 | `c29-metallb-l2-vip` | Load-balancer VIP for a VM on the local network | planned | sno | none |
-| S4 | `c33-egress-control` | Fixed egress source IP and destination allowlist | planned | sno | none |
-| S4 | `c31-vm-dns-names` | DNS names for VMs | idea | sno | none |
-| S5 | `c40-troubleshooting` | Flow visibility and path tracing | planned | sno | none |
-| S6 | `a01-bgp-route-advertisements` | Routable VM networks with BGP, no NAT | planned | sno | router |
-| S6 | `a02-vrf-lite` | Tenant networks in separate VRFs | planned | sno | router |
-| S6 | `c30-metallb-bgp` | Routed load-balancer VIPs with BGP | **available** | sno | router |
-| S7 | `a03-evpn-ip-vrf` | Join an EVPN fabric (routed, IP-VRF) | **available** | sno | evpn |
-| S7 | `a04-evpn-mac-vrf` | Stretch a VM network over EVPN (MAC-VRF) | **available** | sno | evpn |
-| S7 | `a05-srv6-l3vpn` | SRv6 L3VPN on the node with OpenPERouter | **available** | sno | srv6 |
-| S8 | `a12-sriov-vm` | SR-IOV for high-throughput VMs | idea | hardware | none |
+| S1 | [`c02-localnet-vlan`](../labs/c02-localnet-vlan/) | [VLAN-backed VM network on the shared uplink](#c02-localnet-vlan-vlan-backed-vm-network-on-the-shared-uplink) | planned | sno | none |
+| S1 | `c03-localnet-dedicated-uplink` | [VLAN-backed VM network on a dedicated NIC or bond](#c03-localnet-dedicated-uplink-vlan-backed-vm-network-on-a-dedicated-nic-or-bond) | planned | hardware | none |
+| S1 | `c04-linux-bridge-vlan` | [Classic Linux bridge VM network, compared with Localnet](#c04-linux-bridge-vlan-classic-linux-bridge-vm-network) | planned | hardware | none |
+| S1 | `c06-l2-private-network` | [Private VM network with no uplink](#c06-l2-private-network-private-vm-network-with-no-uplink) | planned | sno | none |
+| S1 | `c08-nmstate-safe-rollback` | [Host networking as code, with automatic rollback](#c08-nmstate-safe-rollback-host-networking-as-code-with-automatic-rollback) | planned | sno | none |
+| S2 | `c13-static-ip-and-mac` | [Static IPs and managed MAC addresses for VMs](#c13-static-ip-and-mac-static-ips-and-managed-mac-addresses) | planned | sno | none |
+| S2 | `c14-persistent-ip-live-migration` | [VM keeps its IP through live migration](#c14-persistent-ip-live-migration-vm-keeps-its-ip-through-live-migration) | planned | multi-node | none |
+| S2 | `c16-nic-hotplug-and-link-state` | [Add, swap and disconnect VM NICs while running](#c16-nic-hotplug-and-link-state-add-swap-and-disconnect-vm-nics-while-running) | planned | sno | none |
+| S2 | `c11-live-migration-network` | [Dedicated live-migration network](#c11-live-migration-network-dedicated-live-migration-network) | idea | hardware | none |
+| S3 | [`c21-udn-tenant-isolation`](../labs/c21-udn-tenant-isolation/) | [Tenant isolation with overlapping subnets](#c21-udn-tenant-isolation-tenant-isolation-with-overlapping-subnets) | **available** | sno | none |
+| S3 | `c22-layered-segmentation` | [Micro-segmentation with an administrator guardrail](#c22-layered-segmentation-micro-segmentation-with-an-administrator-guardrail) | planned | sno | none |
+| S3 | `c24-vlan-network-firewall` | [Firewalling and port isolation on VLAN networks](#c24-vlan-network-firewall-firewalling-and-port-isolation-on-vlan-networks) | planned | sno | none |
+| S3 | `c26-policy-audit-logging` | [Audit log of allowed and denied flows](#c26-policy-audit-logging-audit-log-of-allowed-and-denied-flows) | idea | sno | none |
+| S4 | `c29-metallb-l2-vip` | [Load-balancer VIP for a VM on the local network](#c29-metallb-l2-vip-load-balancer-vip-for-a-vm-on-the-local-network) | planned | sno | none |
+| S4 | `c33-egress-control` | [Fixed egress source IP and destination allowlist](#c33-egress-control-fixed-egress-source-ip-and-destination-allowlist) | planned | sno | none |
+| S4 | `c31-vm-dns-names` | [DNS names for VMs](#c31-vm-dns-names-dns-names-for-vms) | idea | sno | none |
+| S5 | `c40-troubleshooting` | [Flow visibility and path tracing](#c40-troubleshooting-flow-visibility-and-path-tracing) | planned | sno | none |
+| S6 | `a01-bgp-route-advertisements` | [Routable VM networks with BGP, no NAT](#a01-bgp-route-advertisements-routable-vm-networks-with-bgp) | planned | sno | router |
+| S6 | `a02-vrf-lite` | [Tenant networks in separate VRFs](#a02-vrf-lite-tenant-networks-in-separate-vrfs) | planned | sno | router |
+| S6 | [`c30-metallb-bgp`](../labs/c30-metallb-bgp/) | [Routed load-balancer VIPs with BGP](#c30-metallb-bgp-routed-load-balancer-vips-with-bgp) | **available** | sno | router |
+| S7 | [`a03-evpn-ip-vrf`](../labs/a03-evpn-ip-vrf/) | [Join an EVPN fabric (routed, IP-VRF)](#a03-evpn-ip-vrf-join-an-evpn-fabric-routed-ip-vrf) | **available** | sno | evpn |
+| S7 | [`a04-evpn-mac-vrf`](../labs/a04-evpn-mac-vrf/) | [Stretch a VM network over EVPN (MAC-VRF)](#a04-evpn-mac-vrf-stretch-a-vm-network-over-evpn-mac-vrf) | **available** | sno | evpn |
+| S7 | [`a05-srv6-l3vpn`](../labs/a05-srv6-l3vpn/) | [SRv6 L3VPN on the node with OpenPERouter](#a05-srv6-l3vpn-srv6-l3vpn-on-the-node-with-openperouter) | **available** | sno | srv6 |
+| S8 | `a12-sriov-vm` | [SR-IOV for high-throughput VMs](#a12-sriov-vm-sr-iov-for-high-throughput-vms) | idea | hardware | none |
 
 Stories S1–S8 are the user stories in the talk's use-case catalog. S9
 (design-time decisions) and S10 (known gaps) are presentation material, not
@@ -388,7 +391,7 @@ labs.
 - **Catalog:** A-08
 - **Builds:** OpenPERouter as an SRv6 PE on the node: IS-IS and a uSID locator on a dedicated underlay VLAN, plus BGP VPNv4 with SRv6 SIDs to the fabric router. Also one L3VPN bound to a Layer2 primary CUDN through the router's veth (in the CUDN's VRF), and a CNF pod.
 - **Shows:** a routed tenant network extended over SRv6 with no VLAN per tenant and no VXLAN; optionally reached from the LAN through a firewall in both directions.
-- **Needs:** cluster-admin, `components/openperouter`, `components/frr-route-advertisements`, a spare NIC or VLAN for the underlay, and an SRv6-capable router (`labs/a05-srv6-l3vpn/router/srv6-pe.sh` configures a Linux FRR 10.x host).
+- **Needs:** sno, fabric srv6; cluster-admin, `components/openperouter`, `components/frr-route-advertisements`, a spare NIC or VLAN for the underlay, and an SRv6-capable router (`labs/a05-srv6-l3vpn/router/srv6-pe.sh` configures a Linux FRR 10.x host).
 - **Topology / fabric:** sno, srv6
 - **Variables:**
 
@@ -457,6 +460,8 @@ labs.
    `planned`, and a section under its story using the fields above.
 2. To build it: `bin/labs new <lab id>`, then copy the variables from the
    pattern into `lab.yml` (same names, same defaults).
-3. When the lab passes `just cycle <lab id>` on a real cluster, set its status
-   to `available` and link the lab's README.
+3. When the lab directory exists, link its id in the index as
+   ``[`<lab id>`](../labs/<lab id>/)``. When the lab passes
+   `just cycle <lab id>` on a real cluster, set its status to `available`
+   and link the lab's README from the pattern's status line.
 4. Run `just patterns` and `just check`.

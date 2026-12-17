@@ -1,113 +1,139 @@
 # ocp-network-demos
 
-Small, repeatable labs that show **what OpenShift networking can do today**,
-and how to configure it, for administrators moving VMs off an existing
-on-premises hypervisor and for anyone learning OpenShift Virtualization
+Small, repeatable labs that show **what OpenShift networking can do today**
+and how to configure it. They're for administrators moving VMs off an
+on-premises hypervisor, and for anyone learning OpenShift Virtualization
 networking.
 
-Each lab answers one question an administrator, developer or user asks ("I need my VMs on my existing VLANs",
-"I need tenant isolation", "I want BGP for my workloads"), deploys in minutes,
-verifies itself, and cleans up after itself. Most labs run on a single-node
-OpenShift (SNO) cluster with OpenShift Virtualization.
+Each lab answers one question an administrator asks ("I need my VMs on my
+existing VLANs", "I need tenant isolation", "I want BGP for my workloads"). A
+lab deploys in minutes, checks its own result and cleans up after itself. Most
+labs run on a single-node OpenShift (SNO) cluster.
 
-**[docs/patterns.md](docs/patterns.md)** is the running list of every
-networking pattern for virtualization that the labs cover or plan to cover,
-with the variables each one needs to run in your environment.
+## Labs
+
+Start with a lab that needs no fabric, then move down the list. Each link
+opens the lab's README: what it builds, what it needs and how to run it.
+
+| Lab | What it shows | Needs beyond the cluster | Status |
+|---|---|---|---|
+| [`c21-udn-tenant-isolation`](labs/c21-udn-tenant-isolation/) | Tenant isolation with overlapping subnets | nothing | available |
+| [`c02-localnet-vlan`](labs/c02-localnet-vlan/) | A VM on an existing VLAN (Localnet) | a trunked VLAN, OpenShift Virtualization | written, not yet verified |
+| [`c30-metallb-bgp`](labs/c30-metallb-bgp/) | LoadBalancer VIPs and a routed VM network over BGP | an [FRR router](docs/fabric-router.md), MetalLB | available |
+| [`a04-evpn-mac-vrf`](labs/a04-evpn-mac-vrf/) | A VM network stretched over EVPN (MAC-VRF) | an [FRR router](docs/fabric-router.md) with EVPN, OpenShift 4.22+ | available |
+| [`a03-evpn-ip-vrf`](labs/a03-evpn-ip-vrf/) | Routed tenants joined to an EVPN fabric (IP-VRF) | as a04, deployed after it | available |
+| [`a05-srv6-l3vpn`](labs/a05-srv6-l3vpn/) | A CNF network carried over SRv6 by OpenPERouter | an [FRR router](docs/fabric-router.md) with SRv6, cluster-admin | available |
+
+More are planned. **[docs/patterns.md](docs/patterns.md)** is the roadmap:
+every pattern the labs cover or will cover, with its status and the variables
+it needs.
+
+## Get started
+
+**1. Install the tools.** You need `oc`, logged in to your cluster, and
+[`yq` v4](https://github.com/mikefarah/yq). `just` and `gum` are optional
+extras (shortcuts and nicer menus).
+
+**2. Create your environment profile.** It holds every value that's specific
+to your cluster and is never committed:
+
+```bash
+cp envs/example.env envs/local.env
+bin/labs doctor                       # checks your tools and cluster access
+```
+
+**3. Add the variables for the lab you picked.** `labs env` prints them with
+their defaults. Append them to your profile, then fill in anything marked
+required:
+
+```bash
+bin/labs env c21-udn-tenant-isolation >> envs/local.env
+```
+
+**4. Run it:**
+
+```bash
+bin/labs plan    c21-udn-tenant-isolation   # what would change; flags any CONFLICT
+bin/labs deploy  c21-udn-tenant-isolation   # add --step to pause and explain each stage
+bin/labs verify  c21-udn-tenant-isolation   # the lab checks its own result
+bin/labs learn   c21-udn-tenant-isolation   # guided walkthrough: predict, run, notice
+bin/labs destroy c21-udn-tenant-isolation   # removes only what the lab created
+```
+
+Run `bin/labs` with no arguments for an interactive menu. With `just`
+installed, `just deploy <lab>` and so on do the same things.
+
+Labs with a fabric router have one more step: the lab's README tells you to
+run its `router/` script on your FRR host before you deploy. See
+[docs/fabric-router.md](docs/fabric-router.md) for how to set up that host.
+
+### Safe on a shared cluster
+
+The framework never adopts, overwrites or deletes anything it didn't create.
+`deploy` stops if an object it would apply already exists without the lab's
+`ocp-network-demos/lab` label. `destroy` deletes only objects that carry that
+label. `bin/labs inventory` shows the networking already on the cluster and
+who owns it.
+
+## Command reference
+
+| Command | What it does |
+|---|---|
+| `labs list` | List the labs |
+| `labs info <lab>` | What the lab is, its variables, and what it will create |
+| `labs env <lab>` | Print the lab's profile variables, ready to append to `envs/local.env` |
+| `labs render <lab>` | Print the exact manifests (nothing is applied) |
+| `labs plan <lab>` | Show create / update / CONFLICT for each object |
+| `labs deploy <lab> [--step]` | Pre-flight checks, then apply stage by stage |
+| `labs verify <lab>` | Run the lab's checks |
+| `labs learn <lab>` | Guided walkthrough of a deployed lab |
+| `labs topology <lab>` | Live view of the lab's networks, pods and interfaces |
+| `labs status <lab>` | The lab's objects on the cluster |
+| `labs destroy <lab>` | Delete the lab's own objects |
+| `labs inventory` | Networking objects on the cluster, and who owns them |
+| `labs doctor` | Check local tools and cluster access |
+
+`bin/labs --help` lists the rest: `export` for GitOps, `new` for authors,
+`bootstrap` and `token` for admins.
+
+## Going further
+
+- **Least privilege.** A cluster admin runs `bin/labs bootstrap` once. It
+  creates a `lab-runner` ServiceAccount confined to lab-owned objects in
+  `lab-*` namespaces. `bin/labs token 8h` then mints a scoped token, and users
+  run labs with it locally or from the runner image (`Containerfile`). See
+  [docs/architecture.md](docs/architecture.md).
+- **Writing a lab.** `bin/labs new <id>` copies `labs/_template`. The rules
+  are in [docs/lab-contract.md](docs/lab-contract.md) and
+  [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Environment profiles.** [envs/README.md](envs/README.md) covers the
+  shared `CLUSTER_*` variables and how to keep several profiles.
 
 ## Principles
 
 - **Red Hat-native only.** OVN-Kubernetes, NMState, MetalLB, FRR-K8s, OpenShift
-  Virtualization, Network Observability. No third-party CNIs.
+  Virtualization and Network Observability. No third-party CNIs.
 - **SNO first.** Labs that need more nodes or special hardware say so up front.
-- **Readable YAML.** Every lab is plain Kustomize. `labs render <lab>` shows
+- **Readable YAML.** Every lab is plain Kustomize, and `labs render` shows
   exactly what will be applied.
-- **Modular.** A lab is one folder. Adding one never requires editing anything
-  else; menus and lists discover it automatically.
-- **Portable.** Everything cluster-specific lives in an environment profile
-  that is never committed.
-- **Public-safe.** No secrets and no details from anyone's lab, ever. See
-  [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Quick start
-
-Requirements: `oc` and [`yq` v4](https://github.com/mikefarah/yq). Optional:
-`just`, `gum` (nicer menus), `podman` (to use the runner image instead),
-`python3` (repository checks and the commit hook), and `ssh` with passwordless
-sudo on an FRR host for the labs that need a fabric router
-([docs/fabric-router.md](docs/fabric-router.md)).
-
-```bash
-cp envs/example.env envs/local.env    # then edit for your cluster
-bin/labs doctor                       # check tools and cluster access
-bin/labs list
-bin/labs env <id> >> envs/local.env   # a lab's variables, ready to fill in
-bin/labs inventory                    # what networking is already on the cluster, and who owns it
-bin/labs info c21-udn-tenant-isolation
-bin/labs plan c21-udn-tenant-isolation  # create / update / CONFLICT per object
-bin/labs deploy c21-udn-tenant-isolation
-bin/labs verify c21-udn-tenant-isolation
-bin/labs learn c21-udn-tenant-isolation    # guided walkthrough: predict, run, notice
-bin/labs destroy c21-udn-tenant-isolation
-```
-
-The framework never adopts, overwrites or deletes something it didn't create.
-`deploy` refuses to run if any object it would apply already exists without
-that lab's `ocp-network-demos/lab` label, and `destroy` only deletes objects
-carrying it. Existing hand-built labs on a cluster are safe either way.
-
-Labs teach as well as deploy: each stage explains what it built (`deploy --step`
-pauses between stages), `labs topology <lab>` shows live networks and
-interfaces, `labs learn <lab>` is a guided walkthrough, and labs can ship an
-OpenShift console QuickStart (? > Quick Starts in the web console).
-
-Or run `bin/labs` with no arguments for the interactive menu. With `just`
-installed, `just list`, `just deploy <lab>`, etc. do the same things.
-
-## Running with least privilege
-
-A cluster admin runs the bootstrap once. It creates a `lab-runner`
-ServiceAccount whose RBAC and admission policy confine it to lab-owned
-objects in `lab-*` namespaces:
-
-```bash
-bin/labs bootstrap          # as cluster-admin
-bin/labs token 8h           # writes a scoped token to ~/.config/ocp-network-demos/
-```
-
-Users then run labs with that token, either locally or with the runner image
-(see [docs/architecture.md](docs/architecture.md)).
+- **Modular.** A lab is one folder. Menus and lists discover it automatically.
+- **Portable.** Everything cluster-specific lives in your profile.
+- **Public-safe.** No secrets and no details from anyone's lab, ever (see
+  [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Repository layout
 
 ```
-bin/labs                 menu + CLI (everything else is optional)
-lib/                     shared shell helpers (render, pre-flight, verify, learn, ownership)
-labs/<id>/               one folder per lab - see docs/lab-contract.md
-labs/<id>/router/        optional: configures that lab's part of an FRR fabric router
-router/base.sh           prepares an FRR host as the fabric router (docs/fabric-router.md)
-labs/_template/          starting point for new labs (labs new <id>)
-envs/example.env         documentation-only profile; your profiles are git-ignored
-bootstrap/               ADMIN: lab-system namespace, scoped RBAC, admission guardrail
-components/              ADMIN: operators and shared lab infrastructure
-docs/                    patterns (the lab roadmap), architecture, lab contract, decisions
-hack/                    repository checks (public safety, patterns index)
-Containerfile            lab-runner image (cluster-side commands; router scripts run from a checkout)
+bin/labs            menu + CLI (everything else is optional)
+labs/<id>/          one folder per lab (docs/lab-contract.md)
+labs/<id>/router/   optional: that lab's part of an FRR fabric router
+labs/_template/     starting point for new labs
+envs/               example.env; your own profiles are git-ignored
+router/base.sh      prepares an FRR host as the fabric router
+lib/                shared shell helpers
+bootstrap/          ADMIN: scoped RBAC and admission guardrail
+components/         ADMIN: operators and shared lab infrastructure
+docs/               roadmap (patterns), architecture, lab contract, decisions
+hack/               repository checks
+Containerfile       lab-runner image
 ```
-
-## Status
-
-The framework, guardrails and six labs are in place; the roadmap and each
-lab's status are in [docs/patterns.md](docs/patterns.md).
-
-| Lab | What it shows | Status |
-|---|---|---|
-| `c21-udn-tenant-isolation` | Tenant isolation with overlapping subnets | available |
-| `c30-metallb-bgp` | LoadBalancer VIPs and a routed network for a VM over BGP | available |
-| `a04-evpn-mac-vrf` | A VM network stretched over EVPN (MAC-VRF) | available |
-| `a03-evpn-ip-vrf` | Routed tenants joined to an EVPN fabric (IP-VRF) | available |
-| `a05-srv6-l3vpn` | A CNF network carried over SRv6 by OpenPERouter (needs cluster-admin) | available |
-| `c02-localnet-vlan` | A VM on an existing VLAN (Localnet) | planned (written, not yet cycled) |
-
-The in-cluster router fabric (`components/fabric-router`) is a design stub.
-Until then, labs that need an external router use an FRR host you install; see
-[docs/fabric-router.md](docs/fabric-router.md).
