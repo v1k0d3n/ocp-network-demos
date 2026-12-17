@@ -75,9 +75,10 @@ cmd_info() {
   printf '\n'
 }
 
-# env <id>: the lab's variables as profile lines. Required ones (no default)
-# are active, with your profile's value if it has one; the rest are commented
-# out with their defaults. Router-script and verify-only variables follow.
+# env <id>: the lab's variables as profile lines. Variables your profile sets
+# are active with that value; required ones (no default) are active even when
+# empty; the rest are commented out with their defaults. Router-script and
+# verify-only variables follow.
 cmd_env() {
   require_cmd yq
   local id="${1:-}" dir n i name def desc val prefix extra f
@@ -99,7 +100,12 @@ cmd_env() {
         val="${!name:-}"
         printf '# %s\n%s=%s\n' "$desc" "$name" "$(q "$val")"
       elif [ -n "$def" ] && [ "$pass" = optional ]; then
-        printf '# %s=%s    # %s\n' "$name" "$(q "$def")" "$desc"
+        val="${!name:-}"
+        if [ -n "$val" ] && [ "$val" != "$def" ]; then
+          printf '%s=%s    # default %s; %s\n' "$name" "$(q "$val")" "$(q "$def")" "$desc"
+        else
+          printf '# %s=%s    # %s\n' "$name" "$(q "$def")" "$desc"
+        fi
       fi
     done
   done
@@ -116,7 +122,10 @@ cmd_env() {
       END { flush() }' "$f")"
     [ -n "$extra" ] || continue
     printf '# router script (labs/%s/router/%s; see its header)\n' "$id" "$(basename "$f")"
-    printf '%s\n' "$extra" | while IFS="$(printf '\t')" read -r name desc; do printf '# %s=    # %s\n' "$name" "$desc"; done
+    printf '%s\n' "$extra" | while IFS="$(printf '\t')" read -r name desc; do
+      val="${!name:-}"
+      if [ -n "$val" ]; then printf '%s=%s    # %s\n' "$name" "$(q "$val")" "$desc"; else printf '# %s=    # %s\n' "$name" "$desc"; fi
+    done
     seen="${seen:-} $(printf '%s\n' "$extra" | cut -f1 | tr '\n' ' ')"
   done
   if [ -f "$dir/verify.sh" ]; then
@@ -125,7 +134,8 @@ cmd_env() {
       yq -e ".variables[] | select(.name == \"$name\")" "$dir/lab.yml" >/dev/null 2>&1 && continue
       case " ${seen:-} " in *" $name "*) continue ;; esac
       [ -n "${hdr:-}" ] || { printf '# verify only (labs %s verify)\n' "$id"; hdr=1; }
-      printf '# %s=\n' "$name"
+      val="${!name:-}"
+      if [ -n "$val" ]; then printf '%s=%s\n' "$name" "$(q "$val")"; else printf '# %s=\n' "$name"; fi
     done
   fi
 }
