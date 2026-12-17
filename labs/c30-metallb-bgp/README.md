@@ -23,10 +23,11 @@ flowchart LR
 |---|---|
 | `10-network` | Namespace, Layer3 primary CUDN, FRRConfiguration (neighbor = the router), RouteAdvertisements (PodNetwork, default VRF) |
 | `20-vip` | IPAddressPool (`autoAssign: false`), BGPAdvertisement to the existing `C30_BGP_PEER` |
-| `30-workloads` | VM with a web server on 8080, Service type LoadBalancer selecting `vm.kubevirt.io/name` |
+| `30-workloads` | VM with a web server on 8080, Service type LoadBalancer on port 80 (to the VM's 8080) selecting `vm.kubevirt.io/name` |
 
 ## Before you start
 
+- OpenShift Virtualization (the workload is a VM), and `components/frr-route-advertisements`.
 - MetalLB is installed with an instance, and a BGPPeer to the router already exists (`C30_BGP_PEER`).
   The lab only adds a pool and an advertisement for that peer.
 - Route advertisements are enabled.
@@ -38,6 +39,33 @@ flowchart LR
 - **No router?** A Fedora host with FRR works: see [docs/fabric-router.md](../../docs/fabric-router.md), then
   `router/bgp-peer.sh` adds the nodes as neighbors (`C30_NODE_ADDRESSES`). Set
   `C30_ROUTER_ADDRESS`/`C30_ROUTER_ASN` to that host.
+
+## Profile (`envs/local.env`)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `C30_ROUTER_ADDRESS` | **required** | Upstream router the nodes peer with (default VRF) |
+| `C30_ROUTER_ASN` | **required** | The router's ASN |
+| `C30_BGP_PEER` | **required** | Existing MetalLB BGPPeer (in `metallb-system`) to the same router |
+| `C30_NETWORK` / `C30_NAMESPACE` | `lime-net` / `lab-c30-lime` | Network name (also names the FRRConfiguration, RouteAdvertisements, pool and advertisement) and namespace |
+| `C30_SUBNET` / `C30_HOST_SUBNET` | `198.51.100.0/24` / `26` | Network subnet and each node's slice |
+| `C30_VIP_POOL` / `C30_VIP` | `203.0.113.96/28` / `203.0.113.100` | MetalLB pool for the lab and the Service's VIP |
+| `C30_VM_NAME` / `C30_VM_IMAGE` | `lime-vm-01` / Fedora container disk | The VM behind the VIP (needs python3) |
+| `C30_MTU` | `1400` | Network MTU |
+| `C30_CLIENT_SSH` | (verify only) | `user@host` or `local`: a client routed through the router, to test both paths |
+| `C30_NODE_ADDRESSES` / `C30_ROUTER_SSH` | (router script only) | The nodes' addresses, and where the FRR router runs |
+
+## Run it
+
+```bash
+labs/c30-metallb-bgp/router/bgp-peer.sh show    # only with an FRR router: review
+labs/c30-metallb-bgp/router/bgp-peer.sh apply   # add the nodes as neighbors
+labs deploy c30-metallb-bgp
+labs verify c30-metallb-bgp
+labs/c30-metallb-bgp/router/bgp-peer.sh status  # the router's view, and the VIP from the router
+labs destroy c30-metallb-bgp
+labs/c30-metallb-bgp/router/bgp-peer.sh remove
+```
 
 ## Talking points
 

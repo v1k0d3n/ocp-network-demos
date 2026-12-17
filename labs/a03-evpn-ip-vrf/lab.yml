@@ -15,7 +15,7 @@ requires:
   min_ocp: "4.22"
   min_nodes: 1
   operators: [kubevirt-hyperconverged]
-  # Also needed (checked by verify.sh): bare metal, gatewayConfig.routingViaHost
+  # Also needed: bare metal (not checked), and (checked by verify.sh) gatewayConfig.routingViaHost
   # true and gatewayConfig.ipForwarding Global, an EVPN-capable router, and an
   # existing VTEP (A03_VTEP). router/evpn-ip-vrf.sh configures a Linux FRR host
   # as that router.

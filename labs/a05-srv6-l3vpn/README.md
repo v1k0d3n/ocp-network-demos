@@ -31,21 +31,55 @@ flowchart LR
 
 ## Before you start
 
-- **Cluster-admin.** Install `components/openperouter`. The lab also runs a privileged helper in `openperouter-system`.
+- **Cluster-admin.** Install `components/openperouter` and `components/frr-route-advertisements`. The lab writes into `openperouter-system` and runs a privileged helper there, which the scoped lab-runner can't do.
 - **A dedicated underlay VLAN** on a NIC that nothing else uses (`A05_UNDERLAY_PARENT`), carried only to the fabric router:
   - No gateway, DHCP or RA on it. It is a private link.
   - Jumbo frames end to end (`A05_UNDERLAY_MTU`): SRv6 adds 40+ bytes.
   - The node only routes on it and sends no BPDUs, so spanning tree is unaffected.
-- **Fabric router.** FRR 10.x with isisd (installing FRR on Fedora: [docs/fabric-router.md](../../docs/fabric-router.md)): `router/srv6-pe.sh` starts isisd if the FRR service didn't. The locator must sit in the same /32 uSID block as `A05_LOCATOR`.
+- **Fabric router.** FRR 10.x with isisd (installing FRR on Fedora: [docs/fabric-router.md](../../docs/fabric-router.md)): `router/srv6-pe.sh` starts isisd if the FRR service didn't. `A05_ROUTER_LOCATOR` (the fabric router's locator) must sit in the same /32 uSID block as `A05_LOCATOR`.
 - **Kernel.** OpenPERouter recommends 5.18+. RHEL 9's 5.14 has the needed SRv6 behaviors backported (H.Encaps.Red, End.DT4/DT46, uSID next-csid).
 - **For the LAN path through a firewall**, the gateway must:
   - learn `A05_SUBNET` from the fabric router (BGP, and allow it in any import filter), and
   - permit the traffic.
 
+  Set `A05_CLIENT_SSH` (`user@host`, or `local`) to have `labs verify` test this path.
+
+## Profile (`envs/local.env`)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `A05_UNDERLAY_PARENT` / `A05_UNDERLAY_VLAN` | **required** | Node NIC and VLAN ID of the private underlay link |
+| `A05_UNDERLAY_MTU` | `9000` | MTU of the underlay NIC and VLAN |
+| `A05_NETWORK` / `A05_NAMESPACE` | `amber-net` / `lab-a05-amber` | The CUDN and the CNF's namespace |
+| `A05_SUBNET` / `A05_MTU` | `198.51.100.0/24` / `1400` | The CUDN's subnet and MTU |
+| `A05_VPN` / `A05_RD` | `amber` / `200` | L3VPN (VRF) name and the RD/route-target number |
+| `A05_PE_ASN` | `64498` | The PE's ASN (differs from `CLUSTER_BGP_ASN` and `CLUSTER_ROUTER_BGP_ASN`) |
+| `A05_HOST_CIDR` / `A05_PE_HOST_PEER` | `192.0.2.0/28` / `192.0.2.1` | The veth subnet between the host VRF and the PE, and the PE's address on it |
+| `A05_TEP_CIDR` / `A05_LOCATOR` | `2001:db8:fe::/64` / `2001:db8:32::/48` | The PE's tunnel endpoint range and uSID locator |
+| `A05_ISIS_NET` | `49.0001.0002.0003.0004.00` | The PE's IS-IS NET |
+| `A05_FABRIC_LOOPBACK` | `2001:db8:ff::1` | The fabric router's loopback (BGP peer) |
+| `A05_TEST_IMAGE` | UBI 9 python-311 | CNF image |
+| `A05_ROUTER_*`, `A05_EXTERNAL_*`, `A05_LAN_GATEWAY*` | (router script only) | See the header of `router/srv6-pe.sh` |
+| `A05_ROUTER_SSH` / `A05_CLIENT_SSH` | optional | Where the router runs (router script and fabric checks in verify), and a LAN client for the LAN check |
+
+## Run it
+
+```bash
+labs/a05-srv6-l3vpn/router/srv6-pe.sh show     # review the router commands
+labs/a05-srv6-l3vpn/router/srv6-pe.sh apply    # router side
+labs deploy a05-srv6-l3vpn                     # cluster side (cluster-admin)
+labs verify a05-srv6-l3vpn                     # PE, sessions, routes, traffic both ways
+labs learn a05-srv6-l3vpn
+labs/a05-srv6-l3vpn/router/srv6-pe.sh status
+
+labs destroy a05-srv6-l3vpn
+labs/a05-srv6-l3vpn/router/srv6-pe.sh remove
+```
+
 ## Talking points
 
 - The PE lives on the node: one veth per VPN, no VLAN per tenant, no VXLAN. The fabric only sees IPv6 packets addressed to SIDs.
-- uSID (`usid-f3216`): the destination address *is* the instruction. with the default locator `2001:db8:32::/48`, `2001:db8:32:e000::` means "this node, decapsulate into VRF amber" (End.DT46).
+- uSID (`usid-f3216`): the destination address *is* the instruction. With the default locator `2001:db8:32::/48`, a SID such as `2001:db8:32:e000::` means "this node, decapsulate into VRF amber" (End.DT46).
 - The CNF's network is its own VRF on the node. Routes from the fabric (including a default route) land only there and never in the host's main table.
 - Both directions through the firewall: the fabric router's VRF has a default route via the gateway, and the gateway learns the CNF prefix from the router. A stateful firewall sees whole flows.
 

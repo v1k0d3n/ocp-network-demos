@@ -12,7 +12,7 @@ touch the rest of the project.
 
 - Labs are plain Kustomize, split into ordered stages.
 - Variables are `${PLACEHOLDERS}` declared in `lab.yml` and filled from an
-  environment profile by `yq` at render time. Undeclared placeholders fail.
+  environment profile by `yq` at render time. Undeclared placeholders (other than shared `CLUSTER_*`) fail.
 - `bin/labs` (bash + `oc` + `yq`) runs everything. `just` is an optional,
   thin wrapper.
 - Menus and lists are generated from `lab.yml`, so labs are discovered, never

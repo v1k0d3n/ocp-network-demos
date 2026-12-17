@@ -34,6 +34,13 @@ labs verify __LAB_ID__
 labs destroy __LAB_ID__
 ```
 
+## Fabric router (only if `fabric` isn't `none`)
+If the lab needs a router outside the cluster, ship `router/<name>.sh` with
+`show|apply|remove|status` that configures only this lab's part of an FRR host,
+list its extra variables in its header, and point readers to
+[docs/fabric-router.md](../../docs/fabric-router.md) for installing FRR and
+`router/base.sh`.
+
 ## Learn it
 ```bash
 labs deploy __LAB_ID__ --step   # explanation after each stage

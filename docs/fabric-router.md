@@ -8,7 +8,8 @@ configures **only that lab's part** of it.
 
 You install FRR yourself, once. The repo never installs packages; it only
 configures FRR and the kernel, and every script can show what it will do before
-doing it and undo it afterwards.
+doing it and undo it afterwards (see [Persistence and undo](#persistence-and-undo)
+for two shared pieces).
 
 ```mermaid
 flowchart LR
@@ -62,6 +63,7 @@ Set these in `envs/local.env`:
 | Variable | Meaning |
 |---|---|
 | `CLUSTER_ROUTER_BGP_ASN` | The FRR host's ASN (different from `CLUSTER_BGP_ASN`: the labs use eBGP) |
+| `CLUSTER_BGP_ASN` | The cluster's ASN (checked by `check`, not configured) |
 | `FABRIC_ROUTER_SSH` | `user@host` of the FRR host; empty to run on it directly |
 | `FABRIC_ROUTER_ID` | Optional BGP router-id: an IPv4 address of the host |
 
@@ -92,9 +94,9 @@ Each script takes `show | apply | remove | status`, reads the same
 | `a03-evpn-ip-vrf` | `labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh` | `A03_NODE_ADDRESSES`, `A03_ROUTER_SSH` | EVPN neighbors, one VRF and L3VNI per tenant, a routed test host behind each |
 | `a05-srv6-l3vpn` | `labs/a05-srv6-l3vpn/router/srv6-pe.sh` | `A05_ROUTER_*`, `A05_EXTERNAL_*`, optional `A05_LAN_GATEWAY*` (see the script's header) | Underlay VLAN, IS-IS, SRv6 locator, VPNv4 peer group, the L3VPN's VRF and a test host |
 
-The order is: deploy the lab's cluster side (`labs deploy <id>`), run its
-router script's `apply`, then `labs verify <id>`. Each script's header lists
-its variables in full.
+The order is: run the router script's `apply`, then `labs deploy <id>`, then
+`labs verify <id>` (the sessions come up whichever side is first). Each
+script's header lists its variables in full.
 
 ## Persistence and undo
 
@@ -106,7 +108,10 @@ its variables in full.
   kernel devices still need `apply` after a reboot.
 - **Undo.** Run each lab's `remove` first, then `router/base.sh remove`. It
   restores forwarding and deletes the BGP instance only if no lab config is left
-  in it.
+  in it. Two exceptions: a03's `remove` leaves the EVPN neighbors it shares with
+  a04, and a04's `remove` deletes them (and leaves `advertise-all-vni`). Remove
+  a03 before a04; if only a03 was deployed, delete its node neighbors by hand
+  before `router/base.sh remove`.
 - **Shared routers.** If the FRR host also carries config you made by hand, do
   not restart or reload FRR to undo a lab: an unsaved running config would be
   lost with it. Use the scripts' `remove`.

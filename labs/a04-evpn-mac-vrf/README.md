@@ -86,7 +86,8 @@ sequenceDiagram
 **Fabric:** an EVPN-capable router reachable from the nodes. To use a Linux
 host with FRR (a VM is fine), `router/evpn-peer.sh` sets it up from your
 profile: a bridge and VXLAN device for the VNI, a test host in a network
-namespace, and EVPN-only BGP neighbors for the nodes. With a hardware fabric,
+namespace, and EVPN-only BGP neighbors for the nodes (run `router/base.sh apply`
+first, so new neighbors aren't also activated for IPv4). With a hardware fabric,
 configure the same VNI and route target on your leaf and skip the script.
 No FRR host yet? [docs/fabric-router.md](../../docs/fabric-router.md) covers installing FRR on Fedora and `router/base.sh`.
 
@@ -106,6 +107,7 @@ No FRR host yet? [docs/fabric-router.md](../../docs/fabric-router.md) covers ins
 | `A04_VNI` | `300` | MAC-VRF VNI (unique on the fabric) |
 | `A04_ROUTE_TARGET` | `64496:300` | MAC-VRF route target, the same on both sides |
 | `A04_MTU` | `1400` | At most the underlay MTU minus 50 |
+| `A04_VM_IMAGE` / `A04_TEST_IMAGE` | Fedora container disk / UBI 9 python-311 | VM and test pod images |
 | `A04_NODE_ADDRESSES` | router script only | Nodes' underlay addresses, space separated |
 | `A04_ROUTER_SSH` | optional | `user@host` for the router script and the router-side checks in `verify.sh` |
 
@@ -120,11 +122,12 @@ bin/labs learn a04-evpn-mac-vrf                    # guided walkthrough
 labs/a04-evpn-mac-vrf/router/evpn-peer.sh status   # the router's view
 
 bin/labs destroy a04-evpn-mac-vrf
-labs/a04-evpn-mac-vrf/router/evpn-peer.sh remove
+labs/a04-evpn-mac-vrf/router/evpn-peer.sh remove   # also deletes the node neighbors: remove a03 first
 ```
 
 `verify.sh` checks the cluster prerequisites, the VTEP, the underlay session,
-the network, and traffic from the test pod to the host behind the router. With
+the network, and traffic from the test pod to the host behind the router and
+to the VM's web server. With
 `A04_ROUTER_SSH` set it also checks that the router learned the VM's MAC over
 EVPN and that the external host can reach the VM.
 

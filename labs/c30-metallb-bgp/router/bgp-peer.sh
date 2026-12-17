@@ -90,7 +90,7 @@ case "${1:-}" in
     for c in "show bgp ipv4 unicast summary" "show bgp ipv4 unicast ${C30_SUBNET} longer-prefixes" "show bgp ipv4 unicast ${C30_VIP_POOL} longer-prefixes"; do
       echo "### $c"; vtysh_cmd "$c"
     done
-    echo "### http://${C30_VIP}:8080/ from the router"
-    on_router "curl -s -m 5 http://${C30_VIP}:8080/ || echo 'no answer'" ;;
+    echo "### http://${C30_VIP}/ from the router (Service port 80)"
+    on_router "curl -s -m 5 http://${C30_VIP}/ || echo 'no answer'" ;;
   *) echo "usage: $0 show|apply|remove|status" >&2; exit 2 ;;
 esac

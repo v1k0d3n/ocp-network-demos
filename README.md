@@ -31,7 +31,10 @@ with the variables each one needs to run in your environment.
 ## Quick start
 
 Requirements: `oc` and [`yq` v4](https://github.com/mikefarah/yq). Optional:
-`just`, `gum` (nicer menus), `podman` (to use the runner image instead).
+`just`, `gum` (nicer menus), `podman` (to use the runner image instead),
+`python3` (repository checks and the commit hook), and `ssh` with passwordless
+sudo on an FRR host for the labs that need a fabric router
+([docs/fabric-router.md](docs/fabric-router.md)).
 
 ```bash
 cp envs/example.env envs/local.env    # then edit for your cluster
@@ -77,21 +80,33 @@ Users then run labs with that token, either locally or with the runner image
 
 ```
 bin/labs                 menu + CLI (everything else is optional)
-lib/                     shared shell helpers (render, pre-flight, verify)
+lib/                     shared shell helpers (render, pre-flight, verify, learn, ownership)
 labs/<id>/               one folder per lab - see docs/lab-contract.md
+labs/<id>/router/        optional: configures that lab's part of an FRR fabric router
+router/base.sh           prepares an FRR host as the fabric router (docs/fabric-router.md)
 labs/_template/          starting point for new labs (labs new <id>)
 envs/example.env         documentation-only profile; your profiles are git-ignored
 bootstrap/               ADMIN: lab-system namespace, scoped RBAC, admission guardrail
 components/              ADMIN: operators and shared lab infrastructure
 docs/                    patterns (the lab roadmap), architecture, lab contract, decisions
 hack/                    repository checks (public safety, patterns index)
-Containerfile            lab-runner image with all labs and tools
+Containerfile            lab-runner image (cluster-side commands; router scripts run from a checkout)
 ```
 
 ## Status
 
-Early scaffold. The framework, guardrails, and the first lab
-(`c21-udn-tenant-isolation`) are in place; the in-cluster router fabric
-(`components/fabric-router`) is a design stub. Until then, labs that need an
-external router use an FRR host you install; see
+The framework, guardrails and six labs are in place; the roadmap and each
+lab's status are in [docs/patterns.md](docs/patterns.md).
+
+| Lab | What it shows | Status |
+|---|---|---|
+| `c21-udn-tenant-isolation` | Tenant isolation with overlapping subnets | available |
+| `c30-metallb-bgp` | LoadBalancer VIPs and a routed network for a VM over BGP | available |
+| `a04-evpn-mac-vrf` | A VM network stretched over EVPN (MAC-VRF) | available |
+| `a03-evpn-ip-vrf` | Routed tenants joined to an EVPN fabric (IP-VRF) | available |
+| `a05-srv6-l3vpn` | A CNF network carried over SRv6 by OpenPERouter (needs cluster-admin) | available |
+| `c02-localnet-vlan` | A VM on an existing VLAN (Localnet) | planned (written, not yet cycled) |
+
+The in-cluster router fabric (`components/fabric-router`) is a design stub.
+Until then, labs that need an external router use an FRR host you install; see
 [docs/fabric-router.md](docs/fabric-router.md).

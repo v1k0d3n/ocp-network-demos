@@ -4,12 +4,12 @@
 
 | Piece | What it is |
 |---|---|
-| `bin/labs` | The only entry point: menu, list, info, render, plan, deploy, verify, status, destroy, inventory. |
+| `bin/labs` | The only entry point: menu, list, info, render, export, plan, deploy, learn, topology, verify, status, destroy, inventory, new, doctor, bootstrap, token (`labs --help`). |
 | Labs | Self-contained folders of plain Kustomize plus metadata (`lab.yml`). |
 | Environment profile | `envs/<name>.env`: every cluster-specific value. Never committed. |
 | Bootstrap | Admin-only, once per cluster: `lab-system`, the `lab-runner` ServiceAccount, RBAC, admission guardrail. |
-| Components | Admin-only shared setup: operators, FRR route advertisements, lab fabric. |
-| Runner image | All labs and tools in one image, run locally or in-cluster. |
+| Components | Admin-only shared setup: operators, FRR route advertisements, OpenPERouter; the in-cluster lab fabric is a design stub. |
+| Runner image | All labs and the cluster-side tools in one image, run locally or in-cluster. Router scripts run from a checkout. |
 
 ## Deploy flow
 
@@ -36,6 +36,9 @@ labs deploy <id>
      objects without that label, and confines it to `lab-*` namespaces (plus
      `openshift-frr-k8s` and `metallb-system`, where FRR-K8s and MetalLB CRs
      must live).
+   - Labs that use OpenPERouter (`a05-srv6-l3vpn`) need cluster-admin: they
+     write into `openperouter-system` and run a privileged DaemonSet there,
+     which the runner's RBAC and admission policy don't allow.
 
 Users get a time-limited token for the runner (`labs token`) instead of their
 own admin credentials.
@@ -54,9 +57,15 @@ where possible, and use lab clusters only.
 | Runner image | `podman run … ocp-network-demos` with a token file | lab-runner |
 | In-cluster | `oc apply -k bootstrap/in-cluster-runner`, then `oc rsh -n lab-system deploy/lab-runner labs` | lab-runner |
 
-## Fabric (planned)
+## Fabric
 
-Privileged lab infrastructure runs inside VMs on OpenShift Virtualization: an
-FRR "ToR" router and an "outside" client, both configured by cloud-init, and
-optionally a containerlab host for spine-leaf or EVPN fabrics. See
-`components/fabric-router/README.md`.
+**Today:** labs with `fabric: router`, `evpn` or `srv6` use a BGP router outside
+the cluster. Any router you can configure works; for an FRR host you install,
+`router/base.sh` prepares it and each lab's `labs/<id>/router/*.sh` configures
+only that lab's part (`show|apply|remove|status`, running config only). See
+[fabric-router.md](fabric-router.md).
+
+**Planned:** privileged lab infrastructure inside VMs on OpenShift
+Virtualization: an FRR "ToR" router and an "outside" client, both configured by
+cloud-init, and optionally a containerlab host for spine-leaf or EVPN fabrics.
+See `components/fabric-router/README.md`.

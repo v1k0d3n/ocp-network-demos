@@ -17,3 +17,6 @@ Planned design (to be validated):
    fabrics (FRR or SONiC), keeping all privileged tooling inside a VM.
 
 The same labs can target a physical router instead by changing the profile.
+
+Until this exists, use an FRR host you install and prepare with
+`router/base.sh`; see [docs/fabric-router.md](../../docs/fabric-router.md).

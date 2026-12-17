@@ -98,7 +98,9 @@ spec:
   cidrs: ["<one address per node, e.g. the node IP/32>"]
 ```
 
-Don't destroy whatever owns the VTEP while this lab is deployed.
+Don't destroy whatever owns the VTEP while this lab is deployed. On the router,
+don't run a04's `router/evpn-peer.sh remove` while this lab is deployed either:
+it deletes the EVPN neighbors the two labs share.
 
 **Fabric:** an EVPN router with an L3VNI per tenant (no FRR host yet? see [docs/fabric-router.md](../../docs/fabric-router.md)). For a Linux host with FRR,
 `router/evpn-ip-vrf.sh` builds both tenants from your profile: a VRF (table =
@@ -123,6 +125,7 @@ sure the nodes are EVPN neighbors in the default VRF.
 | `A03_EXTERNAL_A_ROUTER` / `A03_EXTERNAL_A_IP` | `192.0.2.1/26` / `192.0.2.10` | Tenant A's external subnet behind the router, and its test host |
 | `A03_EXTERNAL_B_ROUTER` / `A03_EXTERNAL_B_IP` | `192.0.2.65/26` / `192.0.2.74` | The same for tenant B |
 | `A03_MTU` | `1400` | At most the underlay MTU minus 50 |
+| `A03_VM_IMAGE` / `A03_TEST_IMAGE` | Fedora container disk / UBI 9 python-311 | VM and test pod images |
 | `A03_NODE_ADDRESSES` | router script only | Nodes' underlay addresses, space separated |
 | `A03_ROUTER_SSH` | optional | `user@host` for the router script and router-side checks |
 

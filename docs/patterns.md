@@ -31,7 +31,7 @@ is listed here and that every pattern marked **available** has a lab.
    that only make sense for a real site (NIC names, a router's address) have
    no default and are marked required.
 3. **Shared values use `CLUSTER_*`** from the environment profile (for example
-   `CLUSTER_UPLINK_BRIDGE` and `CLUSTER_PHYSNET_NAME`), so one profile serves
+   `CLUSTER_PHYSNET_NAME` and `CLUSTER_BGP_ASN`), so one profile serves
    every lab. Lab-only values use the lab's prefix (`C02_…`).
 4. **Labs never change shared node networking on their own.** Bridges, bonds,
    bridge mappings and BGP routers are installed once from `components/`; a
@@ -90,7 +90,7 @@ labs.
   1. A namespace and a `ClusterUserDefinedNetwork` with `topology: Localnet`, the bridge mapping's physical network name, a VLAN ID and no IPAM
   2. A VM (static VLAN address from cloud-init, small web server) and a test pod (static VLAN address from its network selection annotation)
 - **Shows:** the pod reaches the VM on the VLAN, and the VLAN's gateway answers, which proves frames leave the node tagged. The same network can also be built from the console.
-- **Needs:** OpenShift Virtualization; `components/kubernetes-nmstate` with a bridge mapping named `CLUSTER_PHYSNET_NAME` (checked by pre-flight); a switch port that trunks the VLAN to the nodes
+- **Needs:** sno, fabric none; OpenShift Virtualization; `components/kubernetes-nmstate` with a bridge mapping named `CLUSTER_PHYSNET_NAME` (checked by pre-flight); a switch port that trunks the VLAN to the nodes
 - **Variables:**
 
   | Variable | Default | Meaning |
@@ -217,7 +217,7 @@ labs.
 - **Catalog:** C-21, A-11
 - **Builds:** two namespaces, each on its own primary Layer2 `UserDefinedNetwork` with the same subnet; a web server, Service and client in each
 - **Shows:** traffic works inside a tenant; nothing crosses between tenants, by pod IP or by Service, with no NetworkPolicy.
-- **Needs:** nothing beyond OVN-Kubernetes
+- **Needs:** sno, fabric none; nothing beyond OVN-Kubernetes
 - **Variables:** `C21_TENANT_SUBNET` (`192.0.2.0/24`), `C21_TEST_IMAGE`
 
 ### c22-layered-segmentation: Micro-segmentation with an administrator guardrail
@@ -326,10 +326,26 @@ labs.
 ### c30-metallb-bgp: Routed load-balancer VIPs with BGP
 
 - **Status:** available ([lab](../labs/c30-metallb-bgp/README.md); `labs verify` 10/10 on a deployed lab, 2026-12-16, including a LAN client through the upstream firewall)
+- **Persona:** network administrator, with the virtualization administrator
+- **Hypervisor equivalent:** a load-balancer virtual IP in front of a VM, announced to the data center by the SDN edge
 - **Catalog:** C-30
-- **Builds:** a Layer3 primary CUDN advertised in the default VRF, a MetalLB pool and BGPAdvertisement to an existing BGPPeer, a VM, and a LoadBalancer Service with a fixed VIP.
+- **Builds:**
+  1. A namespace, a primary Layer3 `ClusterUserDefinedNetwork`, an `FRRConfiguration` (neighbor = the router) and a `RouteAdvertisements` (default VRF)
+  2. A MetalLB `IPAddressPool` (`autoAssign: false`) and a `BGPAdvertisement` to the existing BGPPeer
+  3. A VM with a web server, and a LoadBalancer Service (port 80 to the VM's 8080) with a fixed VIP
 - **Shows:** the same VM reached through the VIP and directly at its own address, over one BGP session that MetalLB and route advertisements share.
-- **Needs:** MetalLB with a BGPPeer to the router; route advertisements; the router must accept the subnet slices and the /32s.
+- **Needs:** sno, fabric router; OpenShift Virtualization; the MetalLB operator with an instance and a BGPPeer to the router (`C30_BGP_PEER`); `components/frr-route-advertisements`; the router must accept the subnet slices and the /32s (`labs/c30-metallb-bgp/router/bgp-peer.sh` configures a Linux FRR host).
+- **Variables:**
+
+  | Variable | Default | Meaning |
+  |---|---|---|
+  | `C30_ROUTER_ADDRESS` / `C30_ROUTER_ASN` | required | Upstream router the nodes peer with, and its ASN |
+  | `C30_BGP_PEER` | required | Existing MetalLB BGPPeer to the same router |
+  | `C30_NETWORK` / `C30_NAMESPACE` / `C30_VM_NAME` | `lime-net` / `lab-c30-lime` / `lime-vm-01` | Network, namespace and VM |
+  | `C30_SUBNET` / `C30_HOST_SUBNET` | `198.51.100.0/24` / `26` | Network subnet and per-node slice |
+  | `C30_VIP_POOL` / `C30_VIP` | `203.0.113.96/28` / `203.0.113.100` | Lab address pool and the Service's VIP |
+  | `C30_MTU` / `C30_VM_IMAGE` | `1400` / Fedora container disk | Network MTU, VM image |
+  | `C30_NODE_ADDRESSES` / `C30_ROUTER_SSH` / `C30_CLIENT_SSH` | router script / router script / verify | Nodes' addresses; where the FRR router runs; a LAN client for end-to-end checks |
 - **Notes:** ECMP across nodes and BFD need two or more nodes.
 
 ---
@@ -347,7 +363,7 @@ labs.
   2. A primary Layer2 `ClusterUserDefinedNetwork` with `transport: EVPN` and a MAC-VRF, and a `RouteAdvertisements` that ties it to that session
   3. A VM and a test pod on the network
 - **Shows:** a pod and a VM in the cluster and a host behind the fabric router share one subnet; ARP crosses the fabric, and the router learns the VM's MAC and IP as EVPN type-2 routes.
-- **Needs:** bare metal, OpenShift 4.22+, `components/frr-route-advertisements`, gateway `routingViaHost: true` and `ipForwarding: Global`, OpenShift Virtualization, and an EVPN-capable router (`labs/a04-evpn-mac-vrf/router/evpn-peer.sh` configures a Linux FRR host). Live migration needs two or more nodes.
+- **Needs:** sno, fabric evpn; bare metal, OpenShift 4.22+, `components/frr-route-advertisements`, gateway `routingViaHost: true` and `ipForwarding: Global`, OpenShift Virtualization, and an EVPN-capable router (`labs/a04-evpn-mac-vrf/router/evpn-peer.sh` configures a Linux FRR host). Live migration needs two or more nodes.
 - **Variables:**
 
   | Variable | Default | Meaning |
@@ -361,14 +377,34 @@ labs.
   | `A04_EXTERNAL_IP` / `A04_EXTERNAL_MAC` | `198.51.100.241` / `02:00:00:00:04:f1` | Test host behind the router |
   | `A04_VNI` / `A04_ROUTE_TARGET` | `300` / `64496:300` | MAC-VRF, the same on both sides |
   | `A04_MTU` | `1400` | Network MTU (underlay MTU minus 50 at most) |
+  | `A04_VM_IMAGE` / `A04_TEST_IMAGE` | Fedora container disk / UBI 9 python-311 | Workload images |
+  | `A04_NODE_ADDRESSES` / `A04_ROUTER_SSH` | router script only / optional | Nodes' underlay addresses; where the FRR router runs |
 
 ### a05-srv6-l3vpn: SRv6 L3VPN on the node with OpenPERouter
 
 - **Status:** available ([lab](../labs/a05-srv6-l3vpn/README.md); `labs verify` 15/15 on a deployed lab, 2026-12-16, including a LAN client through the upstream firewall)
+- **Persona:** network administrator
+- **Hypervisor equivalent:** an SDN edge router extending a tenant VRF into the provider's L3VPN (MPLS or SRv6) network
 - **Catalog:** A-08
 - **Builds:** OpenPERouter as an SRv6 PE on the node: IS-IS and a uSID locator on a dedicated underlay VLAN, plus BGP VPNv4 with SRv6 SIDs to the fabric router. Also one L3VPN bound to a Layer2 primary CUDN through the router's veth (in the CUDN's VRF), and a CNF pod.
 - **Shows:** a routed tenant network extended over SRv6 with no VLAN per tenant and no VXLAN; optionally reached from the LAN through a firewall in both directions.
 - **Needs:** cluster-admin, `components/openperouter`, `components/frr-route-advertisements`, a spare NIC or VLAN for the underlay, and an SRv6-capable router (`labs/a05-srv6-l3vpn/router/srv6-pe.sh` configures a Linux FRR 10.x host).
+- **Topology / fabric:** sno, srv6
+- **Variables:**
+
+  | Variable | Default | Meaning |
+  |---|---|---|
+  | `A05_UNDERLAY_PARENT` / `A05_UNDERLAY_VLAN` | required | Node NIC and VLAN ID of the private underlay link |
+  | `A05_UNDERLAY_MTU` | `9000` | Underlay MTU |
+  | `A05_NETWORK` / `A05_NAMESPACE` | `amber-net` / `lab-a05-amber` | The CUDN and the CNF's namespace |
+  | `A05_SUBNET` / `A05_MTU` | `198.51.100.0/24` / `1400` | CUDN subnet and MTU |
+  | `A05_VPN` / `A05_RD` | `amber` / `200` | L3VPN name and RD/route-target number |
+  | `A05_PE_ASN` | `64498` | The PE's ASN |
+  | `A05_HOST_CIDR` / `A05_PE_HOST_PEER` | `192.0.2.0/28` / `192.0.2.1` | Veth subnet between the host VRF and the PE, and the PE's address |
+  | `A05_TEP_CIDR` / `A05_LOCATOR` / `A05_ISIS_NET` | `2001:db8:fe::/64` / `2001:db8:32::/48` / `49.0001.0002.0003.0004.00` | PE tunnel endpoint range, uSID locator, IS-IS NET |
+  | `A05_FABRIC_LOOPBACK` | `2001:db8:ff::1` | The fabric router's loopback (BGP peer) |
+  | `A05_TEST_IMAGE` | UBI 9 python-311 | CNF image |
+  | `A05_ROUTER_*`, `A05_EXTERNAL_*`, `A05_LAN_GATEWAY*`, `A05_CLIENT_SSH` | router script / verify | See `router/srv6-pe.sh` and the lab README |
 
 ---
 
@@ -383,7 +419,7 @@ labs.
   2. Per tenant: a namespace, a primary Layer3 `ClusterUserDefinedNetwork` with `transport: EVPN` and an `ipVRF` (L3VNI + route target), and a `RouteAdvertisements` with `targetVRF: auto`
   3. A VM and a test pod on tenant A, a test pod on tenant B
 - **Shows:** one BGP session carries both tenants as EVPN type-5 routes; each tenant reaches its own subnet behind the router, routed with no NAT, and has no route to the other tenant's.
-- **Needs:** as a04, plus an existing VTEP (a node has one; a04 creates it). `router/evpn-ip-vrf.sh` builds the router side (VRF, L3VNI bridge and VXLAN device, test host per tenant).
+- **Needs:** sno, fabric evpn; as a04, plus an existing VTEP (a node has one; a04 creates it). `router/evpn-ip-vrf.sh` builds the router side (VRF, L3VNI bridge and VXLAN device, test host per tenant).
 - **Variables:**
 
   | Variable | Default | Meaning |
@@ -400,6 +436,8 @@ labs.
   | `A03_EXTERNAL_A_ROUTER` / `A03_EXTERNAL_A_IP` | `192.0.2.1/26` / `192.0.2.10` | Tenant A's external subnet and test host |
   | `A03_EXTERNAL_B_ROUTER` / `A03_EXTERNAL_B_IP` | `192.0.2.65/26` / `192.0.2.74` | Tenant B's external subnet and test host |
   | `A03_MTU` | `1400` | Network MTU |
+  | `A03_VM_IMAGE` / `A03_TEST_IMAGE` | Fedora container disk / UBI 9 python-311 | Workload images |
+  | `A03_NODE_ADDRESSES` / `A03_ROUTER_SSH` | router script only / optional | Nodes' underlay addresses; where the FRR router runs |
 
 ---
 

@@ -41,7 +41,9 @@ Treat this repository as **public**, even while it is private.
 - Add your own lab's identifiers (hostnames, domains, cluster names) to
   `.git/info/public-safety-denylist`. That file stays on your machine and is
   never committed; the hook blocks any commit containing those strings.
-- CI runs the same checks on every pull request and push.
+- CI runs the public-safety check and gitleaks (full history) on every pull
+  request and on pushes to main. `just patterns` is not part of CI; run it
+  locally.
 - `just check` scans the whole working tree.
 
 If the scanner flags something that is genuinely safe, add the marker
@@ -53,15 +55,19 @@ Start from [docs/patterns.md](docs/patterns.md): pick a planned pattern, or add
 yours there first, so the variables and scope are agreed before the YAML.
 
 ```bash
-bin/labs new c02-localnet-vlan     # copies labs/_template
+bin/labs new c03-localnet-dedicated-uplink     # copies labs/_template
 ```
 
-Then edit only files inside `labs/c02-localnet-vlan/`:
+Then edit only files inside `labs/c03-localnet-dedicated-uplink/`:
 
 - `lab.yml`: metadata, requirements, variables (with safe defaults), stages
 - `stages/NN-*/`: plain Kustomize, applied in order
 - `verify.sh`: assertions using `lib/verify.sh`
 - `README.md`: the ask (and who asks it), what it builds, talking points, limitations
+- `learn/walkthrough.yml` (recommended): the guided predict / run / notice walkthrough
+- `router/*.sh` (only if the lab needs a fabric router): configures this lab's
+  part of an FRR host, with `show|apply|remove|status`; see
+  [docs/fabric-router.md](docs/fabric-router.md)
 
 The lab appears in `labs list` and the menu automatically. See
 [docs/lab-contract.md](docs/lab-contract.md) for the full contract.
