@@ -1,0 +1,62 @@
+# Guided walkthrough: run with `labs learn a05-srv6-l3vpn` after deploying.
+title: "${A05_NETWORK}: a CNF network carried over SRv6 by OpenPERouter"
+intro: |
+  OpenPERouter runs an SRv6 PE on the node. ${A05_NETWORK} is bound to the
+  L3VPN ${A05_VPN}, which reaches the fabric router's VRF over IS-IS and SRv6
+  on VLAN ${A05_UNDERLAY_VLAN}. Predict first, then press Enter.
+steps:
+  - title: "Where does the PE live?"
+    predict: "OpenPERouter moves the underlay interface somewhere. Where, and why?"
+    run: |
+      oc debug node/"$(oc get pods -n openperouter-system -l app=router -o jsonpath='{.items[0].spec.nodeName}')" -q -- \
+        chroot /host sh -c "ip -n perouter -br addr; echo; ip -br link show master ${A05_NETWORK}"
+    notice: |
+      ${A05_UNDERLAY_PARENT}.${A05_UNDERLAY_VLAN}, the VRF ${A05_VPN} and the
+      router's end of the veth (pe-s-${A05_RD}) live in the netns "perouter".
+      The host only sees the other end of the veth, inside the VRF
+      ${A05_NETWORK} that OVN-Kubernetes created for the CUDN.
+
+  - title: "The underlay: IS-IS and a uSID locator"
+    run: |
+      oc exec -n openperouter-system ds/router -c frr -- vtysh -c 'show isis neighbor' -c 'show segment-routing srv6 locator'
+    notice: |
+      One IS-IS adjacency to the fabric router, and the locator
+      ${A05_LOCATOR}. IS-IS carries only loopbacks and locators. Tenant
+      routes never enter the underlay.
+
+  - title: "One BGP session carries every VPN"
+    predict: "How does the router know that 10.x routes from the fabric belong to ${A05_VPN}?"
+    run: |
+      oc exec -n openperouter-system ds/router -c frr -- vtysh -c 'show bgp ipv4 vpn'
+    notice: |
+      VPNv4 routes carry a route distinguisher, a route target and an SRv6
+      SID. ${A05_SUBNET} leaves with this node's SID. The fabric's routes
+      come back with the fabric router's SID. The route target decides which
+      VRF imports each route.
+
+  - title: "The SID is the instruction"
+    run: |
+      oc debug node/"$(oc get pods -n openperouter-system -l app=router -o jsonpath='{.items[0].spec.nodeName}')" -q -- \
+        chroot /host sh -c "ip -n perouter -6 route | grep seg6local; echo; ip -n perouter route show vrf ${A05_VPN}"
+    notice: |
+      Inbound, a packet addressed to this node's End.DT46 SID is
+      decapsulated into VRF ${A05_VPN}. Outbound, routes in VRF ${A05_VPN}
+      push the fabric router's SID (encap.red). The fabric only routes IPv6
+      to SIDs. There is no VLAN per tenant and no VXLAN.
+
+  - title: "The CUDN side: the VRF-lite pattern, with a veth"
+    run: |
+      oc get bgpsessionstates -n openshift-frr-k8s \
+        -o custom-columns=PEER:.status.peer,VRF:.status.vrf,STATE:.status.bgpStatus
+    notice: |
+      FRR-K8s peers with ${A05_PE_HOST_PEER} inside VRF ${A05_NETWORK}, just as
+      it would with a VLAN in VRF-lite. Here the "VLAN" is a veth to the PE.
+
+  - title: "Reach the CNF from across the fabric"
+    run: |
+      ip="$(primary_udn_ip "${A05_NAMESPACE}" cnf)"; echo "cnf is $ip"
+      http_body "${A05_NAMESPACE}" cnf "http://${A05_EXTERNAL_IP}:8080/" || echo "no route to ${A05_EXTERNAL_IP}"
+    notice: |
+      The CNF reaches the fabric's test host by its own address, with no NAT.
+      If the fabric router routes the VPN through a firewall, LAN clients
+      can reach the CNF at that address too.

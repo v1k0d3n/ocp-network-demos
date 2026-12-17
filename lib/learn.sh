@@ -32,8 +32,8 @@ learn() {
   file="$(lab_dir "$id")/learn/walkthrough.yml"
   [ -f "$file" ] || die "lab $id has no learn/walkthrough.yml"
   n="$(yq -r '.steps | length' "$file")"; i=0
-  printf '\n%s%s%s\n' "$C_BLU" "$(yq -r '.title // "Walkthrough"' "$file")" "$C_OFF"
-  say "$(yq -r '.intro // ""' "$file")"
+  printf '\n%s%s%s\n' "$C_BLU" "$(yq -r '.title // "Walkthrough" | envsubst' "$file")" "$C_OFF"
+  say "$(yq -r '.intro // "" | envsubst' "$file")"
   while [ "$i" -lt "$n" ]; do
     title="$(yq -r ".steps[$i].title" "$file")"
     # Prose fields may use ${LAB_VARIABLES}; `run` is shell and expands them itself.

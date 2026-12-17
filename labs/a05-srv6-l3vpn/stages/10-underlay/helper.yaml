@@ -1,0 +1,78 @@
+# Node helper for the parts OpenPERouter leaves to the host:
+#  1. the underlay VLAN interface: created in the host namespace when it is
+#     in neither the host nor the router namespace (again after a reboot);
+#     the Underlay then moves it into the router namespace.
+#  2. the host side of the L3VPN veth (host-s-<rd>): put into the VRF of the
+#     primary network, so FRR-K8s can peer with the router inside that VRF.
+# It runs privileged with host networking, as the router does, and uses the
+# router's service account and image (which has iproute2).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${A05_NETWORK}-helper
+  namespace: openperouter-system
+  labels:
+    network: "${A05_NETWORK}"
+data:
+  helper.sh: |
+    #!/bin/sh
+    # HELPER_CONFIG (container environment): "<parent> <vlan> <mtu> <rd> <vrf>"
+    set -- $HELPER_CONFIG; PARENT=$1; VLAN=$2; MTU=$3; RD=$4; VRF=$5
+    IFACE="$PARENT.$VLAN"; VETH="host-s-$RD"; NS=perouter
+    log() { echo "$(date -u +%FT%TZ) $*"; }
+    while true; do
+      if ! ip link show "$IFACE" >/dev/null 2>&1 && ! ip -n "$NS" link show "$IFACE" >/dev/null 2>&1; then
+        ip link set "$PARENT" mtu "$MTU" up && \
+        ip link add link "$PARENT" name "$IFACE" mtu "$MTU" type vlan id "$VLAN" && \
+        ip link set "$IFACE" up && log "created $IFACE"
+      fi
+      if ip link show "$VETH" >/dev/null 2>&1 && ip link show "$VRF" >/dev/null 2>&1; then
+        if ! ip -o link show "$VETH" | grep -q " master $VRF "; then
+          ip link set "$VETH" master "$VRF" && log "put $VETH into VRF $VRF"
+        fi
+      fi
+      sleep 5
+    done
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ${A05_NETWORK}-helper
+  namespace: openperouter-system
+  labels:
+    network: "${A05_NETWORK}"
+spec:
+  selector:
+    matchLabels:
+      app: ${A05_NETWORK}-helper
+  template:
+    metadata:
+      labels:
+        app: ${A05_NETWORK}-helper
+    spec:
+      serviceAccountName: perouter
+      hostNetwork: true
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: helper
+          image: quay.io/openperouter/router:v0.3.0
+          command: ["/bin/sh", "/helper/helper.sh"]
+          env:
+            - name: HELPER_CONFIG
+              value: "${A05_UNDERLAY_PARENT} ${A05_UNDERLAY_VLAN} ${A05_UNDERLAY_MTU} ${A05_RD} ${A05_NETWORK}"
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: script
+              mountPath: /helper
+            - name: netns
+              mountPath: /run/netns
+              mountPropagation: HostToContainer
+      volumes:
+        - name: script
+          configMap:
+            name: ${A05_NETWORK}-helper
+        - name: netns
+          hostPath:
+            path: /run/netns

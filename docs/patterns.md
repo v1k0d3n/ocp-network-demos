@@ -69,6 +69,7 @@ is listed here and that every pattern marked **available** has a lab.
 | S6 | `c30-metallb-bgp` | Routed load-balancer VIPs with BGP | planned | sno | router |
 | S7 | `a03-evpn-ip-vrf` | Join an EVPN fabric (routed, IP-VRF) | planned | sno | evpn |
 | S7 | `a04-evpn-mac-vrf` | Stretch a VM network over EVPN (MAC-VRF) | planned | sno | evpn |
+| S7 | `a05-srv6-l3vpn` | SRv6 L3VPN on the node with OpenPERouter | planned | sno | srv6 |
 | S8 | `a12-sriov-vm` | SR-IOV for high-throughput VMs | idea | hardware | none |
 
 Stories S1–S8 are the user stories in the talk's use-case catalog. S9
@@ -360,6 +361,16 @@ labs.
   | `A04_EXTERNAL_IP` / `A04_EXTERNAL_MAC` | `198.51.100.241` / `02:00:00:00:04:f1` | Test host behind the router |
   | `A04_VNI` / `A04_ROUTE_TARGET` | `300` / `64496:300` | MAC-VRF, the same on both sides |
   | `A04_MTU` | `1400` | Network MTU (underlay MTU minus 50 at most) |
+
+### a05-srv6-l3vpn: SRv6 L3VPN on the node with OpenPERouter
+
+- **Status:** planned (lab written, [README](../labs/a05-srv6-l3vpn/README.md))
+- **Catalog:** A-08
+- **Builds:** OpenPERouter as an SRv6 PE on the node: IS-IS and a uSID locator on a dedicated underlay VLAN, plus BGP VPNv4 with SRv6 SIDs to the fabric router. Also one L3VPN bound to a Layer2 primary CUDN through the router's veth (in the CUDN's VRF), and a CNF pod.
+- **Shows:** a routed tenant network extended over SRv6 with no VLAN per tenant and no VXLAN; optionally reached from the LAN through a firewall in both directions.
+- **Needs:** cluster-admin, `components/openperouter`, `components/frr-route-advertisements`, a spare NIC or VLAN for the underlay, and an SRv6-capable router (`labs/a05-srv6-l3vpn/router/srv6-pe.sh` configures a Linux FRR 10.x host).
+
+---
 
 ### a03-evpn-ip-vrf: Join an EVPN fabric (routed, IP-VRF)
 

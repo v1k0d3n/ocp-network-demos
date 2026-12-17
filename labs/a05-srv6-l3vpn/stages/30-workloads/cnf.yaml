@@ -1,0 +1,31 @@
+# The CNF: a pod on the amber network (its only interface is the primary
+# network, ovn-udn1) with a web server on port 8080 and curl for tests.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cnf
+  namespace: "${A05_NAMESPACE}"
+  labels:
+    app: cnf
+spec:
+  containers:
+    - name: cnf
+      image: "${A05_TEST_IMAGE}"
+      command:
+        - /bin/sh
+        - -c
+        - |
+          mkdir -p /tmp/www && echo "a05-${A05_VPN}-cnf $(hostname)" > /tmp/www/index.html
+          exec python3 -m http.server 8080 --directory /tmp/www
+      ports:
+        - containerPort: 8080
+      readinessProbe:
+        tcpSocket:
+          port: 8080
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

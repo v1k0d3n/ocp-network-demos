@@ -1,0 +1,23 @@
+# One L3VPN = one VRF in the router, a veth to the host (router side is the
+# first address of localCIDRs), and an SRv6 SID for the VRF. Route targets:
+# export <PE ASN>:<rd>, import <fabric ASN>:<rd>; the fabric router does the
+# reverse.
+apiVersion: network.openperouter.io/v1alpha1
+kind: L3VPN
+metadata:
+  name: "${A05_VPN}"
+  namespace: openperouter-system
+  labels:
+    network: "${A05_NETWORK}"
+spec:
+  vrf: "${A05_VPN}"
+  rdAssignedNumber: ${A05_RD}
+  exportRTs:
+    - "${A05_PE_ASN}:${A05_RD}"
+  importRTs:
+    - "${CLUSTER_ROUTER_BGP_ASN}:${A05_RD}"
+  hostSession:
+    asn: ${A05_PE_ASN}
+    hostASN: ${CLUSTER_BGP_ASN}
+    localCIDRs:
+      - "${A05_HOST_CIDR}"

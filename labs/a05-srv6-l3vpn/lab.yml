@@ -1,0 +1,101 @@
+id: a05-srv6-l3vpn
+title: "SRv6 L3VPN on the node with OpenPERouter, the amber network"
+summary: >-
+  A service provider core already runs SRv6 L3VPN and wants tenant networks to
+  reach the PE without VLANs or VXLAN. This lab runs OpenPERouter on the node
+  as the PE: IS-IS and an SRv6 uSID locator on a dedicated underlay link, and
+  BGP VPNv4 with SRv6 SIDs to the fabric router. A primary user-defined
+  network is bound to one L3VPN through the router's veth, and a CNF pod on it
+  is reachable, routed and with no NAT, from the fabric and (optionally)
+  through the data center firewall.
+bucket: advanced
+catalog: [A-08]
+topology: sno
+fabric: srv6
+requires:
+  min_ocp: "4.22"
+  min_nodes: 1
+  operators: []
+  # Also needed: cluster-admin (the lab runs a privileged helper DaemonSet in
+  # openperouter-system), a spare NIC or VLAN for the underlay, and an SRv6
+  # router: router/srv6-pe.sh configures a Linux FRR host as that router.
+  components: [openperouter, frr-route-advertisements]
+variables:
+  - name: A05_NETWORK
+    default: amber-net
+    description: Name of the user-defined network and of its VRF on the node; also the "network" label of the lab's objects (at most 15 characters)
+  - name: A05_NAMESPACE
+    default: lab-a05-amber
+    description: Namespace for the CNF pod (on the network)
+  - name: A05_SUBNET
+    default: 198.51.100.0/24
+    description: Subnet of the network (Layer2, primary); advertised into the L3VPN
+  - name: A05_MTU
+    default: 1400
+    description: MTU of the network
+  - name: A05_VPN
+    default: amber
+    description: Name of the L3VPN and of its VRF inside the router and on the fabric router
+  - name: A05_RD
+    default: 200
+    description: L3VPN rdAssignedNumber; also names the host veth (host-s-<rd>) and the route targets (<asn>:<rd>)
+  - name: A05_PE_ASN
+    default: 64498
+    description: ASN of OpenPERouter (the PE on the node); differs from CLUSTER_BGP_ASN and CLUSTER_ROUTER_BGP_ASN
+  - name: A05_HOST_CIDR
+    default: 192.0.2.0/28
+    description: CIDR of the veth between the router and the node's VRF; the router side is the first address
+  - name: A05_PE_HOST_PEER
+    default: 192.0.2.1
+    description: Router side of the veth, the first address of A05_HOST_CIDR; FRR-K8s peers with it
+  - name: A05_UNDERLAY_PARENT
+    default: ""
+    description: Node NIC that carries the underlay VLAN; nothing else may use that VLAN on the node (required)
+  - name: A05_UNDERLAY_VLAN
+    default: ""
+    description: VLAN ID of the underlay link between the node and the SRv6 router (required)
+  - name: A05_UNDERLAY_MTU
+    default: 9000
+    description: MTU of the underlay VLAN (and its parent NIC); SRv6 adds at least 40 bytes
+  - name: A05_TEP_CIDR
+    default: 2001:db8:fe::/64
+    description: IPv6 CIDR for the router's tunnel endpoint (one address per node), advertised in IS-IS
+  - name: A05_LOCATOR
+    default: 2001:db8:32::/48
+    description: SRv6 uSID locator base of the router (block /32 + node 16 bits, format usid-f3216)
+  - name: A05_ISIS_NET
+    default: 49.0001.0002.0003.0004.00
+    description: IS-IS NET base of the router (level 1)
+  - name: A05_FABRIC_LOOPBACK
+    default: 2001:db8:ff::1
+    description: Loopback (BGP address) of the fabric SRv6 router, reached over IS-IS
+  - name: A05_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/python-311:latest
+    description: Image of the CNF pod (needs python3 and curl)
+stages:
+  - path: stages/10-underlay
+    explain: |
+      The underlay. A small helper DaemonSet creates the VLAN interface
+      ${A05_UNDERLAY_PARENT}.${A05_UNDERLAY_VLAN} on each node, and the Underlay
+      moves it into OpenPERouter's network namespace (the host no longer sees
+      it). Over that link the router runs IS-IS (NET ${A05_ISIS_NET}) with an
+      SRv6 uSID locator (${A05_LOCATOR}) and opens one eBGP VPNv4 session from
+      AS ${A05_PE_ASN} to the fabric router ${A05_FABRIC_LOOPBACK}
+      (AS ${CLUSTER_ROUTER_BGP_ASN}). No VLANs per tenant, no VXLAN.
+  - path: stages/20-vpn
+    wait:
+      - clusteruserdefinednetwork/${A05_NETWORK} --for=condition=NetworkCreated
+      - routeadvertisements/${A05_NETWORK} --for=condition=Accepted
+    explain: |
+      The L3VPN ${A05_VPN} (RD number ${A05_RD}): OpenPERouter creates a VRF and
+      a veth pair, router side ${A05_HOST_CIDR} first address. The helper puts
+      the host side (host-s-${A05_RD}) into the VRF of the primary network
+      ${A05_NETWORK} (${A05_SUBNET}), and FRR-K8s peers with the router inside
+      that VRF: the network's prefix goes into the VPN with an SRv6 SID, and
+      whatever the fabric sends back lands only in that VRF.
+  - path: stages/30-workloads
+    wait:
+      - pod/cnf -n ${A05_NAMESPACE} --for=condition=Ready
+    explain: |
+      A CNF pod on ${A05_NETWORK} with a web server on port 8080. It is
+      reachable at its own address from the fabric's VRF ${A05_VPN}, over SRv6.

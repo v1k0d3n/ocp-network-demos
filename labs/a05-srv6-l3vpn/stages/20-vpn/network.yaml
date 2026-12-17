@@ -1,0 +1,71 @@
+# The amber network: a primary Layer2 network in its own VRF on the node
+# (targetVRF: auto), the same pattern as VRF-lite, except that the VRF's
+# uplink is the router's veth instead of a VLAN interface.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${A05_NAMESPACE}"
+  labels:
+    network: "${A05_NETWORK}"
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: "${A05_NETWORK}"
+  labels:
+    network: "${A05_NETWORK}"
+spec:
+  namespaceSelector:
+    matchLabels:
+      network: "${A05_NETWORK}"
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      mtu: ${A05_MTU}
+      subnets:
+        - "${A05_SUBNET}"
+---
+# FRR-K8s peers with the router side of the veth, inside the network's VRF.
+apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: "${A05_NETWORK}"
+  namespace: openshift-frr-k8s
+  labels:
+    network: "${A05_NETWORK}"
+spec:
+  nodeSelector: {}
+  bgp:
+    routers:
+      - asn: ${CLUSTER_BGP_ASN}
+        vrf: "${A05_NETWORK}"
+        neighbors:
+          - address: "${A05_PE_HOST_PEER}"
+            asn: ${A05_PE_ASN}
+            disableMP: true
+            toReceive:
+              allowed:
+                mode: all
+---
+apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: "${A05_NETWORK}"
+  labels:
+    network: "${A05_NETWORK}"
+spec:
+  targetVRF: auto
+  advertisements:
+    - PodNetwork
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      network: "${A05_NETWORK}"
+  networkSelectors:
+    - networkSelectionType: ClusterUserDefinedNetworks
+      clusterUserDefinedNetworkSelector:
+        networkSelector:
+          matchLabels:
+            network: "${A05_NETWORK}"

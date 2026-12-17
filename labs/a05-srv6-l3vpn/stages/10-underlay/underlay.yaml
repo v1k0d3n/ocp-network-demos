@@ -1,0 +1,34 @@
+# The PE's underlay: IS-IS and an SRv6 uSID locator on the VLAN interface,
+# and one eBGP (VPNv4) session to the fabric router's loopback, multihop
+# over IS-IS. One Underlay per cluster.
+apiVersion: network.openperouter.io/v1alpha1
+kind: Underlay
+metadata:
+  name: underlay
+  namespace: openperouter-system
+  labels:
+    network: "${A05_NETWORK}"
+spec:
+  asn: ${A05_PE_ASN}
+  interfaces:
+    - type: NetworkDevice
+      networkDevice:
+        interfaceName: "${A05_UNDERLAY_PARENT}.${A05_UNDERLAY_VLAN}"
+  neighbors:
+    - address: "${A05_FABRIC_LOOPBACK}"
+      asn: ${CLUSTER_ROUTER_BGP_ASN}
+      properties:
+        - type: ebgpMultiHop
+  tunnelEndpoint:
+    cidrs:
+      - "${A05_TEP_CIDR}"
+  isis:
+    baseNet: "${A05_ISIS_NET}"
+    level: 1
+    features:
+      - advertisePassiveOnly
+  srv6:
+    encapBehavior: H.Encaps.Red
+    locator:
+      basePrefix: "${A05_LOCATOR}"
+      format: usid-f3216
