@@ -15,11 +15,11 @@ traffic with a VLAN ID. VMs attach to it as an ordinary NIC.
 ```mermaid
 flowchart LR
   subgraph node["OpenShift node"]
-    subgraph ns["namespace lab-c02-vlan"]
-      vm["VM vm<br/>eth: C02_VM_IP"]
+    subgraph ns["namespace C02_NAMESPACE"]
+      vm["VM C02_VM_NAME<br/>eth: C02_VM_IP"]
       pod["pod client<br/>vlan0: C02_CLIENT_IP"]
     end
-    net["Localnet network lab-c02-vlan<br/>VLAN C02_VLAN_ID"]
+    net["Localnet network C02_NETWORK<br/>VLAN C02_VLAN_ID"]
     br["OVS bridge<br/>(bridge mapping CLUSTER_PHYSNET_NAME)"]
     vm --- net
     pod --- net
@@ -31,8 +31,8 @@ flowchart LR
 
 | Stage | Creates | Why it's separate |
 |---|---|---|
-| `10-network` | namespace `lab-c02-vlan`, `ClusterUserDefinedNetwork` `lab-c02-vlan` (Localnet, VLAN `C02_VLAN_ID`, no IPAM) | The network, and the NetworkAttachmentDefinition OVN-Kubernetes generates from it, must exist before anything attaches |
-| `20-workloads` | VM `vm` (cloud-init sets its VLAN address and starts a web server), pod `client` (static VLAN address) | Workloads |
+| `10-network` | namespace `C02_NAMESPACE`, `ClusterUserDefinedNetwork` `C02_NETWORK` (Localnet, VLAN `C02_VLAN_ID`, no IPAM) | The network, and the NetworkAttachmentDefinition OVN-Kubernetes generates from it, must exist before anything attaches |
+| `20-workloads` | VM `C02_VM_NAME` (cloud-init sets its VLAN address and starts a web server), pod `client` (static VLAN address) | Workloads |
 
 Both workloads keep their first interface on the cluster network, which holds
 the default route. The VLAN is a second interface, exactly like a VM with a
@@ -56,8 +56,9 @@ sequenceDiagram
 
 ## Before you start (admin, once per cluster)
 1. Install the NMState operator (`components/kubernetes-nmstate`).
-2. Create an OVN bridge mapping named like `CLUSTER_PHYSNET_NAME` on the nodes
-   (example in `components/kubernetes-nmstate/README.md`). `labs deploy`
+2. Create an OVN bridge mapping named like `CLUSTER_PHYSNET_NAME` on the nodes,
+   on an OVS bridge whose uplink is a **trunk** (examples for the cluster's
+   uplink and for a spare NIC in `components/kubernetes-nmstate/README.md`). `labs deploy`
    checks that it exists before creating anything.
 3. Ask the network administrator to trunk VLAN `C02_VLAN_ID` to the port(s)
    behind the mapped bridge.
@@ -68,6 +69,9 @@ Set these in `envs/local.env`. All defaults are documentation values.
 | Variable | Default | Meaning |
 |---|---|---|
 | `CLUSTER_PHYSNET_NAME` | profile | Bridge-mapping name (shared by all Localnet labs) |
+| `C02_NETWORK` | `lab-c02-vlan` | Name of the network; the namespace carries it as its `network` label |
+| `C02_NAMESPACE` | `lab-c02-vlan` | Namespace for the VM and the test pod |
+| `C02_VM_NAME` | `lab-c02-vm-01` | Name of the VM |
 | `C02_VLAN_ID` | `100` | VLAN on the trunk |
 | `C02_PREFIX` | `24` | Prefix length of the VLAN subnet |
 | `C02_VM_IP` | `198.51.100.10` | Free address for the VM |
@@ -126,6 +130,10 @@ uplinks trunking that VLAN.
 - The VM's VLAN NIC is configured by cloud-init with NetworkManager. Other
   guest images need equivalent configuration.
 - The lab doesn't create the bridge mapping or touch node networking.
+- The VM's default route stays on the cluster network, so a host on another
+  subnet that connects to the VM's VLAN address gets its reply through the
+  wrong interface. Test from the VLAN itself (the test pod, or its gateway), or
+  give the guest a route for that subnet via the VLAN.
 - The mapped bridge must sit on a **trunk** port. If its uplink is already a
   VLAN subinterface (for example `bond0.100`, a common install-time layout for
   `br-ex`), tagged frames would be double-tagged and never arrive. Pre-flight

@@ -5,14 +5,14 @@
 apiVersion: kubevirt.io/v1
 kind: VirtualMachine
 metadata:
-  name: vm
-  namespace: lab-c02-vlan
+  name: ${C02_VM_NAME}
+  namespace: ${C02_NAMESPACE}
 spec:
   runStrategy: Always
   template:
     metadata:
       labels:
-        kubevirt.io/domain: vm
+        kubevirt.io/domain: ${C02_VM_NAME}
     spec:
       domain:
         cpu:
@@ -38,7 +38,7 @@ spec:
           pod: {}
         - name: vlan
           multus:
-            networkName: lab-c02-vlan
+            networkName: ${C02_NETWORK}
       volumes:
         - name: rootdisk
           containerDisk:
