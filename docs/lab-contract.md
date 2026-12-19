@@ -97,7 +97,9 @@ Stages are applied in order with server-side apply, and each stage's `wait`
 entries must succeed before the next stage starts. Use stages whenever order
 matters, for example "namespace and network before pods" for primary UDNs.
 `destroy` removes stages in reverse order, deleting only objects that carry the
-lab's own label. `deploy` first runs `plan`, and refuses if any rendered object
+lab's own label. A `NodeNetworkConfigurationPolicy` is first re-applied with its
+interfaces set to `absent`, so its interfaces are removed from the nodes
+(deleting the policy alone would leave them configured). `deploy` first runs `plan`, and refuses if any rendered object
 already exists unlabeled or labeled for another lab, so pick object names that
 won't collide (prefix namespaces `lab-<code>-`, e.g. `lab-c21-`).
 

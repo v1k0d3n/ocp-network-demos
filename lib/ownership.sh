@@ -76,7 +76,24 @@ delete_owned() {
     ref="$(printf '%s\n' "$doc" | doc_ref)"
     state="$(printf '%s\n' "$doc" | object_state)"
     case "$state" in
-      "owned:$id") printf '%s\n' "$doc" | oc delete -f - --ignore-not-found --wait=true --timeout="${OND_WAIT_TIMEOUT:-300s}" >/dev/null \
+      "owned:$id")
+        # Deleting a NodeNetworkConfigurationPolicy leaves its interfaces on the
+        # nodes. Mark them absent and let nmstate remove them first.
+        if [ "$(printf '%s\n' "$doc" | yq -r '.kind')" = NodeNetworkConfigurationPolicy ]; then
+          local nncp; nncp="nncp/$(printf '%s\n' "$doc" | yq -r '.metadata.name')"
+          # Wait for nmstate to start on the change (so Available isn't the old
+          # status), then for it to finish.
+          if printf '%s\n' "$doc" | yq '.spec.desiredState.interfaces[].state = "absent"' \
+               | oc apply --server-side --force-conflicts --field-manager="$OND_FIELD_MANAGER" -f - >/dev/null; then
+            oc wait "$nncp" --for=condition=Progressing --timeout=60s >/dev/null 2>&1 || true
+            if oc wait "$nncp" --for=condition=Available --timeout="${OND_WAIT_TIMEOUT:-300s}" >/dev/null; then
+              info "removed the interfaces of $ref from the nodes"
+            else
+              warn "could not remove the interfaces of $ref; check the nodes after it is deleted"
+            fi
+          fi
+        fi
+        printf '%s\n' "$doc" | oc delete -f - --ignore-not-found --wait=true --timeout="${OND_WAIT_TIMEOUT:-300s}" >/dev/null \
                      && info "deleted $ref" || warn "could not delete $ref" ;;
       absent|unknown-kind) ;;
       *) warn "skipped $ref: not owned by $id (${state})" ;;
