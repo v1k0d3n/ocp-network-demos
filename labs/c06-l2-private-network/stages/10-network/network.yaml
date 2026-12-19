@@ -1,0 +1,44 @@
+# The private segment. Every object carries the label network=<network name>,
+# and the network selects its namespaces by that label. Being in a selected
+# namespace only makes the network available there: a workload joins the
+# segment only if it asks for it (a VM's multus network, a pod's annotation).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${C06_NAMESPACE_A}"
+  labels:
+    network: "${C06_NETWORK}"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${C06_NAMESPACE_B}"
+  labels:
+    network: "${C06_NETWORK}"
+---
+# Layer2 + Secondary: one logical switch spanning every node (Geneve between
+# nodes), attached as an extra NIC. There is no router on a secondary Layer2
+# network, so no gateway and no way off the segment. No physicalNetworkName
+# and no VLAN either: nothing to configure on the nodes or the physical switch.
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: "${C06_NETWORK}"
+  labels:
+    network: "${C06_NETWORK}"
+spec:
+  namespaceSelector:
+    matchLabels:
+      network: "${C06_NETWORK}"
+  network:
+    topology: Layer2
+    layer2:
+      role: Secondary
+      mtu: ${C06_MTU}
+      subnets:
+        - "${C06_PRIVATE_SUBNET}"
+      # OVN-Kubernetes allocates the addresses. Persistent keeps a VM's
+      # address in an IPAMClaim, so it survives restarts and live migration.
+      ipam:
+        mode: Enabled
+        lifecycle: Persistent

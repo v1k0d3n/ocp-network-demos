@@ -1,0 +1,85 @@
+# The second VM, in the other namespace. Identical to vm-01.yaml apart from
+# its name and namespace; see the comments there.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${C06_VM2_NAME}"
+  namespace: "${C06_NAMESPACE_B}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: "${C06_VM2_NAME}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+            - name: private
+              bridge: {}
+      networks:
+        - name: default
+          pod: {}
+        - name: private
+          multus:
+            networkName: "${C06_NETWORK}"
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${C06_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              write_files:
+                - path: /usr/local/bin/c06-web.py
+                  content: |
+                    import ipaddress, subprocess, sys, time, urllib.request
+                    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+                    NAME, SUBNET = sys.argv[1], ipaddress.ip_network(sys.argv[2])
+                    sh = lambda *cmd: subprocess.run(cmd, capture_output=True, text=True)
+
+                    def answer(path):
+                        p = path.strip("/").split("/")
+                        if p == [""]: return NAME
+                        if p == ["routes"]: return sh("ip", "-4", "route").stdout
+                        ip = str(ipaddress.ip_address(p[1]))
+                        if p[0] == "ping":
+                            return "unreachable" if sh("ping", "-c2", "-W2", ip).returncode else "reachable"
+                        if p[0] == "fetch":
+                            try: return urllib.request.urlopen("http://" + ip + ":8080/", timeout=3).read().decode()
+                            except OSError: return "unreachable"
+
+                    class Handler(BaseHTTPRequestHandler):
+                        def do_GET(self):
+                            try: body = answer(self.path)
+                            except (ValueError, IndexError): body = None
+                            if body is None: return self.send_error(404)
+                            data = (body.rstrip("\n") + "\n").encode()
+                            self.send_response(200)
+                            self.send_header("Content-Length", str(len(data)))
+                            self.end_headers()
+                            self.wfile.write(data)
+
+                    def private_address():
+                        for line in sh("ip", "-4", "-o", "addr").stdout.splitlines():
+                            addr = ipaddress.ip_interface(line.split()[3]).ip
+                            if addr in SUBNET: return str(addr)
+
+                    while not private_address(): time.sleep(2)
+                    ThreadingHTTPServer((private_address(), 8080), Handler).serve_forever()
+              runcmd:
+                - systemd-run --unit c06-web python3 /usr/local/bin/c06-web.py ${C06_VM2_NAME} ${C06_PRIVATE_SUBNET}

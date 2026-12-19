@@ -1,0 +1,100 @@
+# Guided walkthrough: run with `labs learn c06-l2-private-network` after deploying.
+# Each step: title, text, optional predict (asked before running), run (read-only
+# shell; may use lib/verify.sh helpers and the lab's variables), notice.
+title: "A private VM segment with no uplink, step by step"
+intro: |
+  One private Layer2 segment, ${C06_NETWORK}, shared by two namespaces
+  (${C06_NAMESPACE_A} and ${C06_NAMESPACE_B}), with a VM in each. Nobody
+  touched a switch or a node. Predict first, then press Enter.
+steps:
+  - title: "The segment is one object"
+    run: |
+      oc get clusteruserdefinednetwork "$C06_NETWORK" -o json \
+        | yq -p json -r '.spec.network | "topology=" + .topology + "  role=" + .layer2.role + "  subnets=" + (.layer2.subnets | join(",")) + "  mtu=" + (.layer2.mtu | tostring) + "  ipam=" + .layer2.ipam.lifecycle + "  physicalNetwork=" + (.localnet.physicalNetworkName // "none")'
+    notice: |
+      Layer2, Secondary, and no physical network: compare with a Localnet
+      network (c02), which names a bridge mapping and a VLAN. This one lives
+      entirely in OVN, as one logical switch spanning the nodes (tunneled
+      between nodes with Geneve), so the physical network never sees it.
+
+  - title: "Offered to two namespaces"
+    predict: "The network is cluster-scoped. Where do VMs and pods find it?"
+    run: |
+      oc get network-attachment-definitions -A --field-selector metadata.name="$C06_NETWORK" \
+        -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,OWNER:.metadata.ownerReferences[0].kind
+    notice: |
+      OVN-Kubernetes generated a NetworkAttachmentDefinition in each namespace
+      labeled network=${C06_NETWORK}. Both are the same segment: two teams (or
+      two app tiers) share it without sharing a namespace.
+
+  - title: "Who configured the VMs' addresses?"
+    predict: "The VMs' cloud-init has no network configuration. Do their private NICs have addresses?"
+    run: |
+      for vm in "$C06_NAMESPACE_A/$C06_VM1_NAME" "$C06_NAMESPACE_B/$C06_VM2_NAME"; do
+        oc get vmi "${vm#*/}" -n "${vm%/*}" -o json \
+          | yq -p json -r '.status.interfaces[] | "'"$vm"'  " + .name + "  " + (.interfaceName // "-") + "  " + (.ipAddress // "-")'
+      done
+      oc get ipamclaims -n "$C06_NAMESPACE_A"
+    notice: |
+      Yes. OVN-Kubernetes allocated each VM an address from
+      ${C06_PRIVATE_SUBNET}, and KubeVirt handed it to the guest by DHCP on the
+      bridged NIC. The IPAMClaim (lifecycle Persistent) keeps that address
+      with the VM through restarts and live migration.
+
+  - title: "VM to VM, across namespaces"
+    predict: "Can ${C06_VM1_NAME} in ${C06_NAMESPACE_A} reach ${C06_VM2_NAME} in ${C06_NAMESPACE_B}, with no router between them?"
+    text: |
+      The VMs' web servers answer only on the private segment, so we ask
+      through the client pod, which is attached to it. /fetch/<ip> makes the
+      VM itself fetch the other VM's page, and /ping/<ip> makes it ping.
+    run: |
+      vm1="$(oc get vmi "$C06_VM1_NAME" -n "$C06_NAMESPACE_A" -o jsonpath='{.status.interfaces[?(@.name=="private")].ipAddress}')"
+      vm2="$(oc get vmi "$C06_VM2_NAME" -n "$C06_NAMESPACE_B" -o jsonpath='{.status.interfaces[?(@.name=="private")].ipAddress}')"
+      echo "$C06_VM1_NAME fetches http://$vm2:8080/  -> $(http_body "$C06_NAMESPACE_A" client "http://$vm1:8080/fetch/$vm2")"
+      echo "$C06_VM1_NAME pings $vm2           -> $(http_body "$C06_NAMESPACE_A" client "http://$vm1:8080/ping/$vm2")"
+    notice: |
+      Yes: both VMs sit on the same Layer2 segment, so it's plain switching,
+      the same as two VMs on one virtual switch. The namespaces don't matter;
+      the attachment does.
+
+  - title: "No gateway, no way out"
+    predict: "Where does ${C06_VM1_NAME}'s default route point?"
+    run: |
+      vm1="$(oc get vmi "$C06_VM1_NAME" -n "$C06_NAMESPACE_A" -o jsonpath='{.status.interfaces[?(@.name=="private")].ipAddress}')"
+      http_body "$C06_NAMESPACE_A" client "http://$vm1:8080/routes"
+    notice: |
+      At the "default" NIC (enp1s0, the cluster network). The private NIC
+      (enp2s0) only has its own subnet, with no "via": a secondary Layer2
+      network has no router, so there is nothing to route through. Traffic on
+      ${C06_PRIVATE_SUBNET} never leaves the segment, which is also why the
+      subnet may overlap anything else.
+
+  - title: "Same namespace, not on the segment"
+    predict: |
+      Pod "outsider" runs in ${C06_NAMESPACE_B}, next to ${C06_VM2_NAME}, and
+      that namespace is selected by the network. Can it reach the VM's web
+      server?
+    run: |
+      oc get pod outsider -n "$C06_NAMESPACE_B" -o json \
+        | yq -p json -r '"outsider interfaces: " + (.metadata.annotations["k8s.v1.cni.cncf.io/network-status"] | from_yaml | map(.interface) | join(", "))'
+      vm2="$(oc get vmi "$C06_VM2_NAME" -n "$C06_NAMESPACE_B" -o jsonpath='{.status.interfaces[?(@.name=="private")].ipAddress}')"
+      pod2="$(oc get vmi "$C06_VM2_NAME" -n "$C06_NAMESPACE_B" -o jsonpath='{.status.interfaces[?(@.name=="default")].ipAddress}')"
+      if icmp_ping "$C06_NAMESPACE_B" outsider "$vm2" 2>/dev/null; then echo "ping $vm2 (private): answered"; else echo "ping $vm2 (private): no answer"; fi
+      if http_get "$C06_NAMESPACE_B" outsider "http://$vm2:8080/" 2>/dev/null; then echo "web on $vm2 (private): reachable"; else echo "web on $vm2 (private): not reachable"; fi
+      if icmp_ping "$C06_NAMESPACE_B" outsider "$pod2" 2>/dev/null; then echo "ping $pod2 (cluster network): answered"; else echo "ping $pod2 (cluster network): no answer"; fi
+      if http_get "$C06_NAMESPACE_B" outsider "http://$pod2:8080/" 2>/dev/null; then echo "web on $pod2 (cluster network): reachable"; else echo "web on $pod2 (cluster network): not reachable"; fi
+    notice: |
+      No. The outsider has only eth0, so the private addresses lead nowhere.
+      It can ping the VM's cluster-network address (that NIC is the VM's
+      management path), but the web server isn't there: it listens on the
+      private address only. A selected namespace makes the network available;
+      only an attachment puts a workload on it.
+
+  - title: "Where is the switch configuration?"
+    predict: "How many node or physical-switch changes did this segment need?"
+    run: |
+      oc get clusteruserdefinednetwork "$C06_NETWORK" -o yaml | yq '.spec'
+    notice: |
+      None. No bridge mapping, no VLAN, no NodeNetworkConfigurationPolicy. The
+      whole segment is this spec, so each application can have its own, the
+      way you'd add an internal-only virtual switch on a hypervisor host.

@@ -1,0 +1,74 @@
+id: c06-l2-private-network
+title: "Private VM network with no uplink"
+summary: >-
+  An administrator needs a private segment between two application tiers,
+  like a virtual switch with no physical uplink. This lab creates a Layer2
+  secondary ClusterUserDefinedNetwork shared by two namespaces, attaches a VM
+  in each as a second NIC, and shows that the VMs reach each other on the
+  segment while nothing that isn't attached can reach them.
+bucket: common
+catalog: [C-06]
+topology: sno
+fabric: none
+requires:
+  min_ocp: "4.18"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged]
+  components: []
+variables:
+  - name: C06_NETWORK
+    default: lab-c06-private
+    description: Name of the private network; also its NetworkAttachmentDefinition name and the "network" label that selects the namespaces
+  - name: C06_NAMESPACE_A
+    default: lab-c06-app
+    description: First namespace on the segment (app tier), with VM C06_VM1_NAME and the client pod
+  - name: C06_NAMESPACE_B
+    default: lab-c06-db
+    description: Second namespace on the segment (database tier), with VM C06_VM2_NAME and the outsider pod
+  - name: C06_VM1_NAME
+    default: lab-c06-vm-01
+    description: VM in C06_NAMESPACE_A
+  - name: C06_VM2_NAME
+    default: lab-c06-vm-02
+    description: VM in C06_NAMESPACE_B
+  - name: C06_PRIVATE_SUBNET
+    default: 192.0.2.0/24
+    description: Subnet OVN-Kubernetes assigns addresses from on the private segment (never routed, so it may overlap anything)
+  - name: C06_MTU
+    default: 1400
+    description: MTU of the private network
+  - name: C06_VM_IMAGE
+    default: quay.io/containerdisks/fedora:latest
+    description: VM container disk (needs NetworkManager, iproute and python3)
+  - name: C06_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/python-311:latest
+    description: Test pod image (needs python3 and curl)
+stages:
+  - path: stages/10-network
+    wait:
+      - clusteruserdefinednetwork/${C06_NETWORK} --for=condition=NetworkCreated
+    explain: |
+      Two namespaces, ${C06_NAMESPACE_A} and ${C06_NAMESPACE_B}, both labeled
+      network=${C06_NETWORK}, and one ClusterUserDefinedNetwork that selects
+      them by that label. Topology Layer2, role Secondary: a single logical
+      switch in OVN with no router, no gateway and no uplink. OVN-Kubernetes
+      generated a NetworkAttachmentDefinition called ${C06_NETWORK} in each
+      namespace; that is what VMs and pods attach to. Addresses come from
+      ${C06_PRIVATE_SUBNET}, and VMs keep theirs across restarts and live
+      migration (ipam lifecycle Persistent).
+  - path: stages/20-workloads
+    wait:
+      - vm/${C06_VM1_NAME} -n ${C06_NAMESPACE_A} --for=condition=Ready
+      - vm/${C06_VM2_NAME} -n ${C06_NAMESPACE_B} --for=condition=Ready
+      - pod --all -n ${C06_NAMESPACE_A} --for=condition=Ready
+      - pod --all -n ${C06_NAMESPACE_B} --for=condition=Ready
+    explain: |
+      A VM in each namespace with two NICs: "default" on the cluster network
+      (it keeps the default route) and "private" bridged onto ${C06_NETWORK}.
+      The private NIC gets its address by DHCP from KubeVirt, which hands the
+      guest the address OVN-Kubernetes allocated; nobody configured an IP. A
+      small web server answers on the private address only.
+      In ${C06_NAMESPACE_A}, pod "client" is also attached to the segment, so
+      you can test from it. Pod "outsider" in ${C06_NAMESPACE_B} is not
+      attached: its namespace is selected, but it didn't ask for the network.
+      The VMs can take a minute to boot after they report Ready.
