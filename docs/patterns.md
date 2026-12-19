@@ -50,10 +50,10 @@ a pattern name jumps to its details below.
 
 | Story | Lab | Pattern | Status | Topology | Fabric |
 |---|---|---|---|---|---|
-| S1 | [`c02-localnet-vlan`](../labs/c02-localnet-vlan/) | [VLAN-backed VM network on the shared uplink](#c02-localnet-vlan-vlan-backed-vm-network-on-the-shared-uplink) | planned | sno | none |
+| S1 | [`c02-localnet-vlan`](../labs/c02-localnet-vlan/) | [VLAN-backed VM network on the shared uplink](#c02-localnet-vlan-vlan-backed-vm-network-on-the-shared-uplink) | **available** | sno | none |
 | S1 | `c03-localnet-dedicated-uplink` | [VLAN-backed VM network on a dedicated NIC or bond](#c03-localnet-dedicated-uplink-vlan-backed-vm-network-on-a-dedicated-nic-or-bond) | planned | hardware | none |
 | S1 | `c04-linux-bridge-vlan` | [Classic Linux bridge VM network, compared with Localnet](#c04-linux-bridge-vlan-classic-linux-bridge-vm-network) | planned | hardware | none |
-| S1 | `c06-l2-private-network` | [Private VM network with no uplink](#c06-l2-private-network-private-vm-network-with-no-uplink) | planned | sno | none |
+| S1 | [`c06-l2-private-network`](../labs/c06-l2-private-network/) | [Private VM network with no uplink](#c06-l2-private-network-private-vm-network-with-no-uplink) | **available** | sno | none |
 | S1 | `c08-nmstate-safe-rollback` | [Host networking as code, with automatic rollback](#c08-nmstate-safe-rollback-host-networking-as-code-with-automatic-rollback) | planned | sno | none |
 | S2 | `c13-static-ip-and-mac` | [Static IPs and managed MAC addresses for VMs](#c13-static-ip-and-mac-static-ips-and-managed-mac-addresses) | planned | sno | none |
 | S2 | `c14-persistent-ip-live-migration` | [VM keeps its IP through live migration](#c14-persistent-ip-live-migration-vm-keeps-its-ip-through-live-migration) | planned | multi-node | none |
@@ -64,11 +64,11 @@ a pattern name jumps to its details below.
 | S3 | `c24-vlan-network-firewall` | [Firewalling and port isolation on VLAN networks](#c24-vlan-network-firewall-firewalling-and-port-isolation-on-vlan-networks) | planned | sno | none |
 | S3 | `c26-policy-audit-logging` | [Audit log of allowed and denied flows](#c26-policy-audit-logging-audit-log-of-allowed-and-denied-flows) | idea | sno | none |
 | S4 | `c29-metallb-l2-vip` | [Load-balancer VIP for a VM on the local network](#c29-metallb-l2-vip-load-balancer-vip-for-a-vm-on-the-local-network) | planned | sno | none |
-| S4 | `c33-egress-control` | [Fixed egress source IP and destination allowlist](#c33-egress-control-fixed-egress-source-ip-and-destination-allowlist) | planned | sno | none |
+| S4 | [`c33-egress-control`](../labs/c33-egress-control/) | [Fixed egress source IP and destination allowlist](#c33-egress-control-fixed-egress-source-ip-and-destination-allowlist) | **available** | sno | none |
 | S4 | `c31-vm-dns-names` | [DNS names for VMs](#c31-vm-dns-names-dns-names-for-vms) | idea | sno | none |
 | S5 | `c40-troubleshooting` | [Flow visibility and path tracing](#c40-troubleshooting-flow-visibility-and-path-tracing) | planned | sno | none |
 | S6 | `a01-bgp-route-advertisements` | [Routable VM networks with BGP, no NAT](#a01-bgp-route-advertisements-routable-vm-networks-with-bgp) | planned | sno | router |
-| S6 | `a02-vrf-lite` | [Tenant networks in separate VRFs](#a02-vrf-lite-tenant-networks-in-separate-vrfs) | planned | sno | router |
+| S6 | [`a02-vrf-lite`](../labs/a02-vrf-lite/) | [Tenant networks in separate VRFs](#a02-vrf-lite-tenant-networks-in-separate-vrfs) | **available** | sno | router |
 | S6 | [`c30-metallb-bgp`](../labs/c30-metallb-bgp/) | [Routed load-balancer VIPs with BGP](#c30-metallb-bgp-routed-load-balancer-vips-with-bgp) | **available** | sno | router |
 | S7 | [`a03-evpn-ip-vrf`](../labs/a03-evpn-ip-vrf/) | [Join an EVPN fabric (routed, IP-VRF)](#a03-evpn-ip-vrf-join-an-evpn-fabric-routed-ip-vrf) | **available** | sno | evpn |
 | S7 | [`a04-evpn-mac-vrf`](../labs/a04-evpn-mac-vrf/) | [Stretch a VM network over EVPN (MAC-VRF)](#a04-evpn-mac-vrf-stretch-a-vm-network-over-evpn-mac-vrf) | **available** | sno | evpn |
@@ -85,7 +85,7 @@ labs.
 
 ### c02-localnet-vlan: VLAN-backed VM network on the shared uplink
 
-- **Status:** planned (lab written, [README](../labs/c02-localnet-vlan/README.md); not run yet. Mark available after `just cycle c02-localnet-vlan` passes)
+- **Status:** available ([lab](../labs/c02-localnet-vlan/README.md); `just cycle c02-localnet-vlan` 6/6, 2026-12-18, on a bridge mapping over a spare trunked NIC)
 - **Persona:** administrator (with the network administrator providing a trunk port)
 - **Hypervisor equivalent:** a VLAN-backed VM network on a distributed virtual switch
 - **Catalog:** C-02, C-05
@@ -99,6 +99,7 @@ labs.
   | Variable | Default | Meaning |
   |---|---|---|
   | `CLUSTER_PHYSNET_NAME` | profile | Bridge-mapping name (shared) |
+  | `C02_NETWORK` / `C02_NAMESPACE` / `C02_VM_NAME` | `lab-c02-vlan` / `lab-c02-vlan` / `lab-c02-vm-01` | Object names |
   | `C02_VLAN_ID` | `100` | VLAN carried on the trunk |
   | `C02_PREFIX` | `24` | Prefix length of the VLAN subnet |
   | `C02_VM_IP` / `C02_CLIENT_IP` | `198.51.100.10` / `198.51.100.11` | Free addresses for the VM and the test pod |
@@ -145,14 +146,14 @@ labs.
 
 ### c06-l2-private-network: Private VM network with no uplink
 
-- **Status:** planned
+- **Status:** available ([lab](../labs/c06-l2-private-network/README.md); deploy, verify, destroy cycle 21/21, 2026-12-18)
 - **Persona:** administrator, developer
 - **Hypervisor equivalent:** a virtual switch with no physical uplink (an app-tier private segment)
 - **Catalog:** C-06
 - **Builds:** a namespace-scoped Layer2 secondary `UserDefinedNetwork` (or a `ClusterUserDefinedNetwork` across two namespaces) and two VMs attached to it as a second NIC
 - **Shows:** the VMs share a private L2 segment across nodes with no switch configuration; nothing outside the segment can reach it.
 - **Needs:** nothing beyond OVN-Kubernetes (OpenShift Virtualization for the VM variant)
-- **Variables:** `C06_PRIVATE_SUBNET` (`192.0.2.0/24`), `C06_MTU` (`1400`)
+- **Variables:** `C06_PRIVATE_SUBNET` (`192.0.2.0/24`), `C06_MTU` (`1400`); object names `C06_NETWORK`, `C06_NAMESPACE_A`/`C06_NAMESPACE_B`, `C06_VM1_NAME`/`C06_VM2_NAME` (defaults `lab-c06-...`)
 
 ### c08-nmstate-safe-rollback: Host networking as code, with automatic rollback
 
@@ -268,14 +269,14 @@ labs.
 
 ### c33-egress-control: Fixed egress source IP and destination allowlist
 
-- **Status:** planned (EgressIP part prototyped on the reference cluster for a CUDN's pods and VMs; lab and EgressFirewall part not written yet)
+- **Status:** available ([lab](../labs/c33-egress-control/README.md); deploy, verify, destroy cycle 12/12, 2026-12-18)
 - **Persona:** security administrator
 - **Hypervisor equivalent:** NAT rules on the edge, and outbound firewall rules per app
 - **Catalog:** C-33, C-34
-- **Builds:** an `EgressIP` for the lab namespace and an `EgressFirewall` that allows only listed destinations
-- **Shows:** an external echo server logs the EgressIP as the source; a destination that isn't listed is blocked.
-- **Needs:** nodes labeled `k8s.ovn.org/egress-assignable`; an external host to test against
-- **Variables:** `C33_EGRESS_IP` (required; a free address on the node network), `C33_ALLOWED_CIDR` (`203.0.113.0/24`), `C33_ALLOWED_FQDN` (`www.example.com`), `C33_ECHO_URL` (required)
+- **Builds:** a primary Layer3 `ClusterUserDefinedNetwork` with a VM and a pod, an `EgressIP` for the namespace and an `EgressFirewall` that allows only listed destinations
+- **Shows:** an external echo server sees the EgressIP as the source, from the pod and from the VM; a destination that isn't listed is blocked; traffic inside the network is unaffected.
+- **Needs:** OpenShift Virtualization; a node labeled `k8s.ovn.org/egress-assignable`; cluster-admin (EgressIP is cluster-scoped); an external host for the echo server (`labs/c33-egress-control/router/echo-server.sh` starts one)
+- **Variables:** `C33_EGRESS_IP` (required; a free address on the node network), `C33_ECHO_URL` (required), `C33_ALLOWED_CIDR` (`203.0.113.0/24`), `C33_ALLOWED_FQDN` (`www.example.com`), `C33_BLOCKED_URL` (`http://192.0.2.1/`), `C33_DNS_SERVICE_IP` (`172.30.0.10`), `C33_SUBNET`/`C33_HOST_SUBNET` (`198.51.100.0/24`/`26`), `C33_ECHO_PORT` (`8088`); object names `C33_NETWORK`, `C33_NAMESPACE`, `C33_VM_NAME` (defaults `lab-c33-...`)
 
 ### c31-vm-dns-names: DNS names for VMs
 
@@ -322,9 +323,18 @@ labs.
 
 ### a02-vrf-lite: Tenant networks in separate VRFs
 
-- **Status:** planned (working prototype on the reference cluster: four Layer2 CUDNs, each in its own VRF with a BGP session over its own VLAN to an FRR router; lab not written yet. Known issue: the VLAN interface's VRF binding must survive a node reboot)
+- **Status:** available ([lab](../labs/a02-vrf-lite/README.md); verified 2026-12-19 on the reference cluster with a firewall between the tenants: one direction open, the other blocked)
+- **Persona:** network administrator, with the platform administrator
+- **Hypervisor equivalent:** tenant VRF gateways at the edge of an SDN overlay, with a firewall between tenants
 - **Catalog:** A-02, A-07
-- **Notes:** two CUDNs advertised over per-VRF BGP sessions (one VLAN per VRF). Builds on a01 and the fabric router.
+- **Builds:**
+  1. Per tenant: a namespace, a primary Layer2 `ClusterUserDefinedNetwork` (its VRF on the node), an `FRRConfiguration` with one neighbor inside that VRF, and a `RouteAdvertisements` with `targetVRF: auto`
+  2. Per tenant: a `NodeNetworkConfigurationPolicy` that puts a VLAN interface into the tenant's VRF
+  3. Two VMs per tenant and test pods
+- **Shows:** each tenant's subnet is advertised only inside its own VRF; inside a tenant traffic stays on the node; between tenants there is no path in the cluster, so the upstream router (and a firewall behind it) decides, per direction.
+- **Needs:** sno, fabric router; OpenShift Virtualization, NMState, `components/frr-route-advertisements`; a router with a VRF, VLAN and BGP neighbor per tenant (`labs/a02-vrf-lite/router/vrf-lite.sh` configures a Linux FRR host); optionally a firewall between the router's VRFs for a one-way policy.
+- **Variables:** per tenant `A02_NETWORK_*`, `A02_NAMESPACE_*`, `A02_NAME_*`, `A02_SUBNET_*` (`198.51.100.0/24`, `203.0.113.0/24`), `A02_VLAN_*`, `A02_NODE_LINK_*` / `A02_ROUTER_LINK_*` (`192.0.2.0/30`, `192.0.2.4/30`); shared `A02_PARENT_IFACE`, `A02_LINK_MTU`, `A02_NODE_NAME` (required), `A02_VM_PASSWORD` (required), `A02_EXPECT_A_TO_B` / `A02_EXPECT_B_TO_A`; see the lab README.
+- **Notes:** single node as written (one /30 per VLAN). After a node reboot the VLAN's VRF binding can race OVN-Kubernetes; verify checks it and the README gives the recovery.
 
 ### c30-metallb-bgp: Routed load-balancer VIPs with BGP
 

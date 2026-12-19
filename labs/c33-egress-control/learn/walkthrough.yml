@@ -1,0 +1,101 @@
+# Guided walkthrough: run with `labs learn c33-egress-control` after deploying.
+# Each step: title, text, optional predict (asked before running), run (read-only
+# shell; may use lib/verify.sh helpers and the lab's variables), notice.
+title: "One source address per tenant, and an allowlist, step by step"
+intro: |
+  Namespace ${C33_NAMESPACE} has a VM (${C33_VM_NAME}) and a pod (client) on
+  the primary Layer3 network ${C33_NETWORK}, an EgressIP and an EgressFirewall.
+  An echo server outside the cluster (${C33_ECHO_URL}) replies with the source
+  address it sees. Predict first, then press Enter.
+steps:
+  - title: "Where does the egress address live?"
+    predict: "${C33_EGRESS_IP} isn't configured on any interface in the lab. Who holds it?"
+    run: |
+      oc get egressip "${C33_NETWORK}-egress"
+      oc get nodes -l k8s.ovn.org/egress-assignable -o custom-columns='EGRESS-ASSIGNABLE NODE:.metadata.name,ADDRESS:.status.addresses[?(@.type=="InternalIP")].address'
+    notice: |
+      OVN-Kubernetes assigned it to a node labeled egress-assignable whose
+      subnet contains it. That node answers ARP for ${C33_EGRESS_IP}, so the
+      upstream network needs no change: no route, no BGP, no firewall rule to
+      add. With several assignable nodes, it moves if its node fails.
+
+  - title: "The namespace is selected, not the workloads"
+    predict: "Do the VM or the pod mention the EgressIP anywhere in their spec?"
+    run: |
+      echo "EgressIP selects: $(oc get egressip "${C33_NETWORK}-egress" -o jsonpath='{.spec.namespaceSelector.matchLabels}')"
+      echo "namespace labels: $(oc get namespace "$C33_NAMESPACE" -o jsonpath='{.metadata.labels}')"
+      for o in "vm/$C33_VM_NAME" pod/client; do
+        if oc get "$o" -n "$C33_NAMESPACE" -o yaml | grep -q "$C33_EGRESS_IP"; then echo "$o: mentions $C33_EGRESS_IP"; else echo "$o: no mention of $C33_EGRESS_IP"; fi
+      done
+    notice: |
+      No. The EgressIP selects every namespace labeled network=${C33_NETWORK},
+      the same label the network itself selects. Anything that starts in the
+      namespace, VM or pod, gets the address. A podSelector would narrow it
+      (one EgressIP for VMs, another for pods); this lab gives the whole
+      tenant one stable source.
+
+  - title: "What source does the outside world see from the pod?"
+    predict: |
+      The pod's address is on ${C33_SUBNET}; the node's is something else.
+      Which address will the echo server report?
+    run: |
+      echo "pod address on ${C33_NETWORK}: $(primary_udn_ip "$C33_NAMESPACE" client)"
+      echo "echo server sees:          $(http_body "$C33_NAMESPACE" client "$C33_ECHO_URL")"
+    notice: |
+      Neither: it sees ${C33_EGRESS_IP}. The node holding the EgressIP
+      translated the source. ${C33_SUBNET} never appears outside the cluster,
+      so it doesn't need to be routable or unique.
+
+  - title: "And from the VM?"
+    predict: "The VM is a different workload type with its own address. Same source, or different?"
+    text: |
+      The VM's web server has /fetch?url=..., which makes the VM itself fetch a
+      URL. The client pod asks it to fetch the echo server.
+    run: |
+      vm="$(oc get vmi "$C33_VM_NAME" -n "$C33_NAMESPACE" -o jsonpath='{.status.interfaces[0].ipAddress}')"
+      echo "VM address on ${C33_NETWORK}: $vm"
+      echo "echo server sees:         $(http_body "$C33_NAMESPACE" client "http://$vm:8080/fetch?url=$C33_ECHO_URL")"
+    notice: |
+      The same ${C33_EGRESS_IP}. One source address per namespace, whatever
+      runs in it: the perimeter firewall can keep one allowlist entry for the
+      tenant, and the echo server's log (router/echo-server.sh status) traces
+      every request back to it.
+
+  - title: "The allowlist"
+    run: |
+      oc get egressfirewall default -n "$C33_NAMESPACE" -o json \
+        | yq -p json -r '.spec.egress | to_entries | .[] | ((.key + 1) | tostring) + ". " + .value.type + "  " + (.value.to.cidrSelector // .value.to.dnsName) + ((.value.ports // []) | map(" " + .protocol + "/" + (.port | tostring)) | join(""))'
+      oc get egressfirewall default -n "$C33_NAMESPACE" -o jsonpath='{.status.status}{"\n"}'
+    notice: |
+      Rules are checked in order and the first match wins, so the deny-all is
+      last. Rule 1 allows cluster DNS: on a primary user-defined network the
+      DNS Service lives on the default network, which counts as outside, and
+      without it the deny-all would also break name resolution. The dnsName
+      rule allows whatever addresses ${C33_ALLOWED_FQDN} resolves to;
+      OVN-Kubernetes follows changes.
+
+  - title: "An unlisted destination"
+    predict: "${C33_BLOCKED_URL} is up and reachable from the network outside the cluster. What happens from the pod and the VM?"
+    run: |
+      if http_get "$C33_NAMESPACE" client "$C33_BLOCKED_URL" 2>/dev/null; then echo "pod -> $C33_BLOCKED_URL: answered"; else echo "pod -> $C33_BLOCKED_URL: no answer (timed out)"; fi
+      vm="$(oc get vmi "$C33_VM_NAME" -n "$C33_NAMESPACE" -o jsonpath='{.status.interfaces[0].ipAddress}')"
+      echo "VM  -> $C33_BLOCKED_URL: $(http_body "$C33_NAMESPACE" client "http://$vm:8080/fetch?url=$C33_BLOCKED_URL")"
+      echo "pod -> $C33_ECHO_URL (allowed): $(http_body "$C33_NAMESPACE" client "$C33_ECHO_URL")"
+    notice: |
+      Blocked from both: the deny is dropped in OVN before the packet leaves
+      the node, so the client only sees a timeout. The allowed echo server
+      still answers. If ${C33_BLOCKED_URL} is a second address of the echo
+      host, it's the same server and port: only the destination differs.
+
+  - title: "Inside the network nothing changed"
+    predict: "The last rule denies every IPv4 destination. Can the pod still reach the VM, and still resolve names?"
+    run: |
+      vm="$(oc get vmi "$C33_VM_NAME" -n "$C33_NAMESPACE" -o jsonpath='{.status.interfaces[0].ipAddress}')"
+      echo "pod -> VM http://$vm:8080/: $(http_body "$C33_NAMESPACE" client "http://$vm:8080/")"
+      oc exec -n "$C33_NAMESPACE" client -- getent hosts kubernetes.default.svc.cluster.local || echo "DNS: no answer"
+    notice: |
+      Yes to both. The EgressFirewall filters traffic leaving the network, not
+      pod-to-VM traffic on it (that's what NetworkPolicy is for), and DNS works
+      because rule 1 allows ${C33_DNS_SERVICE_IP} on port 53. Two controls,
+      two questions: the EgressFirewall decides whether a packet may leave,
+      the EgressIP decides which source it carries when it does.

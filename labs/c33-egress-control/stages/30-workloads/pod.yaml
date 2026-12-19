@@ -1,0 +1,19 @@
+# A test pod in the same namespace. It has no special configuration: its
+# egress source address and its allowlist come from the namespace.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: "${C33_NAMESPACE}"
+spec:
+  containers:
+    - name: client
+      image: "${C33_TEST_IMAGE}"
+      command: ["sleep", "infinity"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

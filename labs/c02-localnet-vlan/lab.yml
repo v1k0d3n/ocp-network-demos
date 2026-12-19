@@ -18,6 +18,15 @@ requires:
   # components/kubernetes-nmstate/README.md). Pre-flight checks them.
   bridge_mappings: ["${CLUSTER_PHYSNET_NAME}"]
 variables:
+  - name: C02_NETWORK
+    default: lab-c02-vlan
+    description: Name of the Localnet network (also its generated NetworkAttachmentDefinition, and the namespace's "network" label)
+  - name: C02_NAMESPACE
+    default: lab-c02-vlan
+    description: Namespace for the VM and the test pod (must start with lab- when running with the scoped lab-runner token)
+  - name: C02_VM_NAME
+    default: lab-c02-vm-01
+    description: Name of the VM on the VLAN
   - name: C02_VLAN_ID
     default: 100
     description: VLAN ID carried on the trunk behind the bridge mapping
@@ -48,19 +57,19 @@ variables:
 stages:
   - path: stages/10-network
     wait:
-      - clusteruserdefinednetwork/lab-c02-vlan --for=condition=NetworkCreated
+      - clusteruserdefinednetwork/${C02_NETWORK} --for=condition=NetworkCreated
     explain: |
       A namespace and a ClusterUserDefinedNetwork with topology Localnet were
       created. The network points at the bridge mapping
       ${CLUSTER_PHYSNET_NAME} and tags traffic with VLAN ${C02_VLAN_ID}, so it
       is the VLAN itself, not an overlay. OVN-Kubernetes generated a
-      NetworkAttachmentDefinition called lab-c02-vlan in the namespace; that
+      NetworkAttachmentDefinition called ${C02_NETWORK} in ${C02_NAMESPACE}; that
       is what VMs and pods attach to. IPAM is disabled, as on most existing
       VLANs: workloads bring their own addresses.
   - path: stages/20-workloads
     wait:
-      - pod/client -n lab-c02-vlan --for=condition=Ready
-      - vm/vm -n lab-c02-vlan --for=condition=Ready
+      - pod/client -n ${C02_NAMESPACE} --for=condition=Ready
+      - vm/${C02_VM_NAME} -n ${C02_NAMESPACE} --for=condition=Ready
     explain: |
       A VM and a test pod were attached to the VLAN as a second interface.
       The VM got ${C02_VM_IP}/${C02_PREFIX} from cloud-init and serves a small

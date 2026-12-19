@@ -5,18 +5,20 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: lab-c02-vlan
+  name: ${C02_NAMESPACE}
+  labels:
+    network: ${C02_NETWORK}
 ---
 apiVersion: k8s.ovn.org/v1
 kind: ClusterUserDefinedNetwork
 metadata:
-  name: lab-c02-vlan
+  name: ${C02_NETWORK}
+  labels:
+    network: ${C02_NETWORK}
 spec:
   namespaceSelector:
-    matchExpressions:
-      - key: kubernetes.io/metadata.name
-        operator: In
-        values: [lab-c02-vlan]
+    matchLabels:
+      network: ${C02_NETWORK}
   network:
     topology: Localnet
     localnet:

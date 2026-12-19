@@ -1,0 +1,79 @@
+# Guided walkthrough: run with `labs learn a02-vrf-lite` after deploying.
+title: "Two tenants, two VRFs, one firewall, step by step"
+intro: |
+  Tenants ${A02_NAME_A} (${A02_SUBNET_A}) and ${A02_NAME_B} (${A02_SUBNET_B})
+  share one node but never share a routing table. Predict first, then press
+  Enter.
+steps:
+  - title: "Each network is a VRF on the node"
+    predict: "The networks are cluster objects. Where does the routing separation actually live?"
+    run: |
+      oc get nns ${A02_NODE_NAME} -o json \
+        | yq -p json -r '.status.currentState.interfaces[] | select(.type == "vrf" and (.name == strenv(A02_NETWORK_A) or .name == strenv(A02_NETWORK_B))) | .name + "  table=" + (.vrf["route-table-id"] | tostring) + "  ports=" + ((.vrf.port // []) | join(","))'
+    notice: |
+      In the kernel. Each primary user-defined network has a VRF named after
+      it, with its own routing table, created by OVN-Kubernetes. Its ports are
+      OVN's management port (ovn-k8s-mp...) toward the tenant's workloads and
+      the VLAN interface toward the router: the only way out of that table.
+
+  - title: "One VLAN per VRF"
+    run: |
+      oc get nncp ${A02_NETWORK_A}-vlan${A02_VLAN_A} ${A02_NETWORK_B}-vlan${A02_VLAN_B} -o json \
+        | yq -p json -r '.items[] | .metadata.name + ": " + (.spec.desiredState.interfaces[0] | .name + " " + .ipv4.address[0].ip + "/" + (.ipv4.address[0]["prefix-length"] | tostring) + " in VRF " + .controller) + "  [" + (.status.conditions[] | select(.type == "Available") | .reason) + "]"'
+    notice: |
+      nmstate created each VLAN interface and made it a port of its tenant's
+      VRF (controller). That's the whole of "VRF-lite" on the node: the VLAN
+      tag keeps the tenants apart on the wire, the VRF keeps them apart in
+      routing.
+
+  - title: "A BGP session inside each VRF"
+    predict: "How many BGP sessions does the node have to the router for these two tenants?"
+    run: |
+      oc get bgpsessionstates -n openshift-frr-k8s \
+        -o custom-columns=VRF:.status.vrf,PEER:.status.peer,STATE:.status.bgpStatus \
+        | grep -E "VRF|${A02_NETWORK_A}|${A02_NETWORK_B}"
+    notice: |
+      Two: one per VRF, each to the router's address on that tenant's VLAN
+      (${A02_ROUTER_LINK_A} and ${A02_ROUTER_LINK_B}). The FRRConfiguration sets
+      the VRF; the RouteAdvertisements (targetVRF auto) puts the tenant's
+      subnet into it.
+
+  - title: "What each VRF knows"
+    run: |
+      for net in ${A02_NETWORK_A} ${A02_NETWORK_B}; do
+        pod=$(oc get pods -n openshift-frr-k8s -l app=frr-k8s --field-selector spec.nodeName=${A02_NODE_NAME} -o name | head -1)
+        echo "== BGP table of VRF $net on the node"
+        oc exec -n openshift-frr-k8s "$pod" -c frr -- vtysh -c "show bgp vrf $net ipv4 unicast" | grep -E '^ *\*' | head -8
+      done
+    notice: |
+      Each VRF holds its own tenant's subnet (next hop 0.0.0.0: local) and
+      whatever the router sends in that VRF, here a default route. The other
+      tenant's subnet isn't there: ${A02_SUBNET_A} never appears in
+      ${A02_NETWORK_B}, and the reverse. So a packet from one tenant to the
+      other can only follow the default route out to the router.
+
+  - title: "Inside a tenant"
+    run: |
+      ip=$(oc get vmi ${A02_NAME_A}-vm-01 -n ${A02_NAMESPACE_A} -o jsonpath='{.status.interfaces[0].ipAddress}')
+      echo "${A02_NAME_A}-pod-01 -> ${A02_NAME_A}-vm-01 ($ip:22)"
+      oc exec -n ${A02_NAMESPACE_A} ${A02_NAME_A}-pod-01 -- timeout 5 bash -c "echo > /dev/tcp/$ip/22" && echo "open" || echo "no answer"
+    notice: |
+      Pods and VMs of one tenant are neighbors on the tenant's Layer2 network.
+      This never leaves the node.
+
+  - title: "Between tenants, one way"
+    predict: "Both tenants run on the same node. Can ${A02_NAME_B} reach ${A02_NAME_A}? Can ${A02_NAME_A} reach ${A02_NAME_B}?"
+    run: |
+      a=$(oc get vmi ${A02_NAME_A}-vm-01 -n ${A02_NAMESPACE_A} -o jsonpath='{.status.interfaces[0].ipAddress}')
+      b=$(oc get vmi ${A02_NAME_B}-vm-01 -n ${A02_NAMESPACE_B} -o jsonpath='{.status.interfaces[0].ipAddress}')
+      echo -n "${A02_NAME_B} -> ${A02_NAME_A} ($a:22): "
+      oc exec -n ${A02_NAMESPACE_B} ${A02_NAME_B}-pod-01 -- timeout 5 bash -c "echo > /dev/tcp/$a/22" 2>/dev/null && echo open || echo blocked
+      echo -n "${A02_NAME_A} -> ${A02_NAME_B} ($b:22): "
+      oc exec -n ${A02_NAMESPACE_A} ${A02_NAME_A}-pod-01 -- timeout 5 bash -c "echo > /dev/tcp/$b/22" 2>/dev/null && echo open || echo blocked
+    notice: |
+      Expected here: ${A02_NAME_B} to ${A02_NAME_A} is ${A02_EXPECT_B_TO_A},
+      ${A02_NAME_A} to ${A02_NAME_B} is ${A02_EXPECT_A_TO_B}. Nothing in the
+      cluster made that decision: the packets left through their tenant's VRF
+      and the upstream router (and the firewall behind it) decided, per
+      direction. Change the firewall rule and the answer changes, with no
+      change to the cluster.

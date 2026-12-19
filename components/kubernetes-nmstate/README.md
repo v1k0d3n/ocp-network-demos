@@ -52,3 +52,43 @@ Putting the parent bond on a second OVS bridge instead can cut the node's own
 connection, so plan that change with a console or out-of-band access.
 Mapping onto `br-ex` shares the cluster's uplink; for a dedicated NIC or bond,
 see pattern `c03-localnet-dedicated-uplink` in `docs/patterns.md`.
+
+### A spare NIC as the trunk
+
+If `br-ex` sits on a VLAN subinterface, or you'd rather keep lab VLANs off the
+cluster's uplink, put a new OVS bridge on a spare NIC that the switch trunks,
+and map it instead. The NIC must have no address and no other configuration;
+nmstate moves it into the bridge. Replace `eth1` with your NIC:
+
+```bash
+oc apply -f - <<'YAML'
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: physnet-trunk-eth1
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  desiredState:
+    interfaces:
+      - name: br-trunk
+        type: ovs-bridge
+        state: up
+        bridge:
+          # OVN adds a patch port to the bridge for each Localnet network;
+          # without this, nmstate treats it as unwanted on every re-apply.
+          allow-extra-patch-ports: true
+          options:
+            stp: false
+          port:
+            - name: eth1
+    ovn:
+      bridge-mappings:
+        - localnet: physnet-trunk
+          bridge: br-trunk
+          state: present
+YAML
+```
+
+Undo it in the reverse order: set the mapping and the bridge to
+`state: absent` in the same policy, apply it, then delete the policy.

@@ -1,0 +1,84 @@
+# Tenant A: its namespace, its primary Layer2 network (which has its own VRF
+# on the node, named after the network), the BGP session in that VRF, and the
+# advertisement of the network's subnet into it. Every object carries the
+# label network=<network name>, which is how they find each other.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${A02_NAMESPACE_A}"
+  labels:
+    network: "${A02_NETWORK_A}"
+    # Primary-network namespaces must carry this label from creation.
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: "${A02_NETWORK_A}"
+  labels:
+    network: "${A02_NETWORK_A}"
+spec:
+  namespaceSelector:
+    matchLabels:
+      network: "${A02_NETWORK_A}"
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      subnets:
+        - "${A02_SUBNET_A}"
+      # VMs keep their addresses across restarts and live migration.
+      ipam:
+        lifecycle: Persistent
+---
+# One BGP session, inside the tenant's VRF, to the router's address on the
+# tenant's VLAN. disableMP keeps it a plain IPv4 session.
+apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: "${A02_NETWORK_A}"
+  namespace: openshift-frr-k8s
+  labels:
+    network: "${A02_NETWORK_A}"
+spec:
+  nodeSelector:
+    matchLabels:
+      kubernetes.io/hostname: "${A02_NODE_NAME}"
+  bgp:
+    routers:
+      - asn: ${CLUSTER_BGP_ASN}
+        vrf: "${A02_NETWORK_A}"
+        neighbors:
+          - address: "${A02_ROUTER_LINK_A}"
+            asn: ${CLUSTER_ROUTER_BGP_ASN}
+            disableMP: true
+            dualStackAddressFamily: false
+            toAdvertise:
+              allowed:
+                mode: all
+            toReceive:
+              allowed:
+                mode: all
+---
+# targetVRF auto: advertise the network inside its own VRF, not the default
+# one. That is what makes this VRF-lite rather than plain BGP.
+apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: "${A02_NETWORK_A}"
+  labels:
+    network: "${A02_NETWORK_A}"
+spec:
+  targetVRF: auto
+  advertisements:
+    - PodNetwork
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      network: "${A02_NETWORK_A}"
+  networkSelectors:
+    - networkSelectionType: ClusterUserDefinedNetworks
+      clusterUserDefinedNetworkSelector:
+        networkSelector:
+          matchLabels:
+            network: "${A02_NETWORK_A}"

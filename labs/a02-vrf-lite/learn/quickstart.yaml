@@ -1,0 +1,128 @@
+# OpenShift console QuickStart for this lab. Applied by `labs deploy` after the
+# last stage and removed by `labs destroy`. Open it from ? (Help) > Quick Starts.
+# Rules: only lab variables may use a dollar sign; commands use no backslashes
+# or double-brace templates; every review question expects Yes.
+apiVersion: console.openshift.io/v1
+kind: ConsoleQuickStart
+metadata:
+  name: lab-a02-vrf-lite
+spec:
+  displayName: "Networking lab: tenants in separate VRFs (VRF-lite)"
+  durationMinutes: 15
+  tags: [networking, vrf-lite, bgp, virtualization, ocp-network-demos]
+  description: >-
+    Two tenant networks, ${A02_NAME_A} and ${A02_NAME_B}, each in its own VRF
+    with its own VLAN and BGP session to the upstream router. Traffic between
+    them is decided upstream, not in the cluster.
+  prerequisites:
+    - "The a02-vrf-lite lab is deployed (labs deploy a02-vrf-lite), and the router side is configured."
+  introduction: |-
+    The **a02** lab built two tenants on the same node:
+
+    - **${A02_NAME_A}**: network **${A02_NETWORK_A}** (${A02_SUBNET_A}), VLAN ${A02_VLAN_A}, project **${A02_NAMESPACE_A}**
+    - **${A02_NAME_B}**: network **${A02_NETWORK_B}** (${A02_SUBNET_B}), VLAN ${A02_VLAN_B}, project **${A02_NAMESPACE_B}**
+
+    Each network is its own VRF on the node, connected to the router by its own
+    VLAN and BGP session. You'll see the pieces, then test traffic inside a
+    tenant and between tenants.
+  tasks:
+    - title: Look at the two tenant networks
+      description: |-
+        1. Go to **Networking** > **UserDefinedNetworks** and open
+           **${A02_NETWORK_A}**, then **${A02_NETWORK_B}**.
+        2. Or from the CLI:
+
+           ```
+           oc get clusteruserdefinednetwork ${A02_NETWORK_A} ${A02_NETWORK_B}
+           ```{{copy}}
+      review:
+        instructions: |-
+          Are both networks **Layer2** with role **Primary**, on
+          ${A02_SUBNET_A} and ${A02_SUBNET_B}?
+        failedTaskHelp: Check that the lab finished deploying with `labs status a02-vrf-lite`.
+      summary:
+        success: Each tenant has its own primary network, and with it its own VRF on the node.
+        failed: Try the CLI command above.
+
+    - title: See each VLAN placed in its tenant's VRF
+      description: |-
+        1. Go to **Networking** > **NodeNetworkConfigurationPolicy** and open
+           **${A02_NETWORK_A}-vlan${A02_VLAN_A}**.
+        2. Or from the CLI:
+
+           ```
+           oc get nncp ${A02_NETWORK_A}-vlan${A02_VLAN_A} -o yaml
+           ```{{copy}}
+
+        3. Find **controller** under the interface.
+      review:
+        instructions: |-
+          Is **${A02_PARENT_IFACE}.${A02_VLAN_A}** a VLAN interface with controller
+          **${A02_NETWORK_A}**, and is the policy **Available**?
+        failedTaskHelp: If the policy isn't Available, see the Limits section of the lab's README.
+      summary:
+        success: The VLAN tag separates the tenants on the wire; the VRF separates them in routing.
+        failed: The controller field is under spec.desiredState.interfaces.
+
+    - title: Check the BGP session in each VRF
+      description: |-
+        One BGP session per VRF, each to the router's address on that tenant's VLAN:
+
+        ```
+        oc get bgpsessionstates -n openshift-frr-k8s -o custom-columns=VRF:.status.vrf,PEER:.status.peer,STATE:.status.bgpStatus
+        ```{{copy}}
+      review:
+        instructions: |-
+          Are there sessions in VRF **${A02_NETWORK_A}** to ${A02_ROUTER_LINK_A} and in
+          VRF **${A02_NETWORK_B}** to ${A02_ROUTER_LINK_B}, both **Established**?
+        failedTaskHelp: Check the router side with `labs/a02-vrf-lite/router/vrf-lite.sh status`.
+      summary:
+        success: Each tenant's subnet is advertised only inside its own VRF.
+        failed: The router needs a VRF, a VLAN interface and a BGP neighbor per tenant.
+
+    - title: Traffic inside a tenant
+      description: |-
+        1. Go to **Virtualization** > **VirtualMachines**, select project
+           **${A02_NAMESPACE_A}**, and note the IP address of **${A02_NAME_A}-vm-01**.
+        2. From the tenant's test pod, connect to the VM's SSH port (replace
+           VM_IP with that address):
+
+           ```
+           oc exec -n ${A02_NAMESPACE_A} ${A02_NAME_A}-pod-01 -- timeout 5 bash -c "echo > /dev/tcp/VM_IP/22" && echo open
+           ```{{copy}}
+      review:
+        instructions: Did the command print **open**?
+        failedTaskHelp: The VM can take a minute or two to boot. Wait, then try again.
+      summary:
+        success: Inside a tenant, pods and VMs are neighbors on one Layer2 network.
+        failed: Run labs verify a02-vrf-lite to see which check fails.
+
+    - title: Traffic between tenants
+      description: |-
+        Now connect across tenants, in both directions. Note the IP of
+        **${A02_NAME_B}-vm-01** in project **${A02_NAMESPACE_B}** too, then run
+        (replacing the placeholders):
+
+        ```
+        oc exec -n ${A02_NAMESPACE_B} ${A02_NAME_B}-pod-01 -- timeout 5 bash -c "echo > /dev/tcp/A_VM_IP/22" && echo open || echo blocked
+        ```{{copy}}
+
+        ```
+        oc exec -n ${A02_NAMESPACE_A} ${A02_NAME_A}-pod-01 -- timeout 5 bash -c "echo > /dev/tcp/B_VM_IP/22" && echo open || echo blocked
+        ```{{copy}}
+      review:
+        instructions: |-
+          Did ${A02_NAME_B} to ${A02_NAME_A} print **${A02_EXPECT_B_TO_A}**, and
+          ${A02_NAME_A} to ${A02_NAME_B} print **${A02_EXPECT_A_TO_B}**?
+        failedTaskHelp: The answer comes from the router and any firewall behind it, not from the cluster. Check their rules.
+      summary:
+        success: |-
+          Nothing in the cluster decided that. The packets left through their
+          tenant's VRF, and the upstream network decided per direction.
+        failed: Run labs verify a02-vrf-lite for the expected results.
+  conclusion: |-
+    Two tenants shared one node without ever sharing a routing table. Traffic
+    between them was decided upstream, where the network team enforces policy.
+
+    For a terminal version with predictions, run `labs learn a02-vrf-lite`.
+    Remove the lab with `labs destroy a02-vrf-lite`.

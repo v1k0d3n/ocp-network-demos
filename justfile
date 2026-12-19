@@ -3,7 +3,7 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-labs := justfile_directory() / "bin/labs"
+labs := quote(justfile_directory() / "bin/labs")
 
 # Show available recipes
 default:

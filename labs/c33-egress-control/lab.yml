@@ -1,0 +1,100 @@
+id: c33-egress-control
+title: "Fixed egress source IP and destination allowlist (EgressIP + EgressFirewall)"
+summary: >-
+  A security administrator needs every workload of a tenant to leave the
+  cluster with one known source address, and to reach only the destinations
+  on an allowlist. This lab puts a VM and a pod on a primary Layer3
+  user-defined network, gives their namespace an EgressIP and an
+  EgressFirewall, and shows an external echo server seeing the EgressIP as
+  the source while an unlisted destination is blocked.
+bucket: common
+catalog: [C-33, C-34]
+topology: sno
+fabric: none
+requires:
+  min_ocp: "4.18"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged]
+  # Also needed: at least one node labeled k8s.ovn.org/egress-assignable, and
+  # an echo server outside the cluster (router/echo-server.sh starts one).
+  components: []
+variables:
+  - name: C33_NETWORK
+    default: lab-c33-net
+    description: Name of the primary Layer3 ClusterUserDefinedNetwork, and the "network" label that selects the namespace (the EgressIP is named C33_NETWORK-egress)
+  - name: C33_NAMESPACE
+    default: lab-c33-egress
+    description: Namespace for the VM and the client pod; the EgressIP and the EgressFirewall apply to it (must start with lab- when running with the scoped lab-runner token)
+  - name: C33_VM_NAME
+    default: lab-c33-vm-01
+    description: Name of the VM
+  - name: C33_SUBNET
+    default: 198.51.100.0/24
+    description: The network's subnet (never seen outside the cluster, because traffic leaves with the EgressIP); each node gets a slice of size C33_HOST_SUBNET
+  - name: C33_HOST_SUBNET
+    default: 26
+    description: Prefix length of each node's slice of C33_SUBNET
+  - name: C33_MTU
+    default: 1400
+    description: MTU of the network
+  - name: C33_EGRESS_IP
+    default: ""
+    description: The namespace's source address outside the cluster; a free address on the egress-assignable nodes' own subnet, outside any DHCP pool (required)
+  - name: C33_ALLOWED_CIDR
+    default: 203.0.113.0/24
+    description: Destination the EgressFirewall allows; must contain the echo server's address
+  - name: C33_ALLOWED_FQDN
+    default: www.example.com
+    description: A DNS name the EgressFirewall also allows (OVN-Kubernetes resolves it and keeps the addresses current)
+  - name: C33_DNS_SERVICE_IP
+    default: 172.30.0.10
+    description: The cluster DNS Service address (oc get service dns-default -n openshift-dns); the EgressFirewall allows port 53 to it so names still resolve
+  - name: C33_ECHO_URL
+    default: ""
+    description: URL of the echo server outside the cluster (inside C33_ALLOWED_CIDR) that replies with the caller's source address (required)
+  - name: C33_ECHO_PORT
+    default: 8088
+    description: Port router/echo-server.sh listens on (match it in C33_ECHO_URL)
+  - name: C33_BLOCKED_URL
+    default: http://192.0.2.1/
+    description: A destination outside the allowlist that is otherwise reachable from the cluster; the EgressFirewall must block it
+  - name: C33_VM_IMAGE
+    default: quay.io/containerdisks/fedora:latest
+    description: VM container disk (needs python3)
+  - name: C33_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/python-311:latest
+    description: Test pod image (needs curl)
+stages:
+  - path: stages/10-network
+    wait:
+      - clusteruserdefinednetwork/${C33_NETWORK} --for=condition=NetworkCreated
+    explain: |
+      The namespace ${C33_NAMESPACE} and a primary Layer3
+      ClusterUserDefinedNetwork, ${C33_NETWORK}, on ${C33_SUBNET}. Everything
+      in the namespace gets its address from this network. Layer3, not
+      Layer2: EgressIP works on Layer3 primary networks, not on Layer2 ones.
+      Nothing is advertised: no RouteAdvertisements, no BGP.
+  - path: stages/20-egress
+    explain: |
+      The egress controls, both selected by namespace and created before any
+      workload starts:
+      - EgressIP ${C33_NETWORK}-egress: everything in ${C33_NAMESPACE} leaves
+        the cluster with source ${C33_EGRESS_IP}. OVN-Kubernetes puts the
+        address on an egress-assignable node and answers ARP for it there,
+        like a secondary address on the node.
+      - EgressFirewall "default" (the only name allowed, one per namespace):
+        allow cluster DNS, ${C33_ALLOWED_CIDR} and ${C33_ALLOWED_FQDN},
+        deny everything else. Rules are checked in order; the first match
+        wins.
+      Check with: oc get egressip ${C33_NETWORK}-egress
+  - path: stages/30-workloads
+    wait:
+      - vm/${C33_VM_NAME} -n ${C33_NAMESPACE} --for=condition=Ready
+      - pod/client -n ${C33_NAMESPACE} --for=condition=Ready
+    explain: |
+      The VM ${C33_VM_NAME} and pod "client", both on ${C33_NETWORK}. The VM
+      runs a small web server on 8080 whose /fetch?url=... makes the VM itself
+      fetch a URL, so you can test the VM's egress from the client pod without
+      logging in to the guest. Nothing in the VM or the pod mentions
+      ${C33_EGRESS_IP}: the namespace does. The VM can take a minute to boot
+      after it reports Ready.

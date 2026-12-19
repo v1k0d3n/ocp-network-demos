@@ -1,0 +1,136 @@
+id: a02-vrf-lite
+title: "Tenant networks in separate VRFs (VRF-lite), the red and blue networks"
+summary: >-
+  A network administrator needs each tenant's VM network kept in its own
+  routing domain all the way to the data center, with any traffic between
+  tenants forced through a firewall. This lab creates two primary Layer2
+  networks, red and blue, each in its own VRF on the node with a BGP session
+  over its own VLAN to the upstream router. The router keeps the VRFs apart,
+  so whether red and blue can talk is decided upstream, not in the cluster.
+bucket: advanced
+catalog: [A-02, A-07]
+topology: sno
+fabric: router
+requires:
+  min_ocp: "4.20"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged, kubernetes-nmstate-operator]
+  # Also needed: FRR-K8s with route advertisements enabled
+  # (components/frr-route-advertisements), and a router with one VRF and one
+  # VLAN per tenant (labs/a02-vrf-lite/router/vrf-lite.sh configures an FRR host).
+  components: [kubernetes-nmstate, frr-route-advertisements]
+variables:
+  # Tenant A (red)
+  - name: A02_NETWORK_A
+    default: lab-a02-red
+    description: Tenant A's network; also its VRF on the node, FRRConfiguration and RouteAdvertisements, and their "network" label
+  - name: A02_NAMESPACE_A
+    default: lab-a02-red
+    description: Tenant A's namespace (must start with lab- when running with the scoped lab-runner token)
+  - name: A02_NAME_A
+    default: red
+    description: Short tenant name; VMs are <name>-vm-01/02, pods <name>-pod-01/02, and workloads carry the label tenant=<name>
+  - name: A02_SUBNET_A
+    default: 198.51.100.0/24
+    description: Tenant A's subnet
+  - name: A02_VLAN_A
+    default: 201
+    description: VLAN between the node and the router for tenant A's VRF
+  - name: A02_NODE_LINK_A
+    default: 192.0.2.2
+    description: The node's address on tenant A's VLAN
+  - name: A02_ROUTER_LINK_A
+    default: 192.0.2.1
+    description: The router's address on tenant A's VLAN (the BGP neighbor in VRF A)
+  # Tenant B (blue)
+  - name: A02_NETWORK_B
+    default: lab-a02-blue
+    description: Tenant B's network (as A02_NETWORK_A)
+  - name: A02_NAMESPACE_B
+    default: lab-a02-blue
+    description: Tenant B's namespace
+  - name: A02_NAME_B
+    default: blue
+    description: Short tenant name for B (as A02_NAME_A); tenant B gets one test pod, <name>-pod-01
+  - name: A02_SUBNET_B
+    default: 203.0.113.0/24
+    description: Tenant B's subnet
+  - name: A02_VLAN_B
+    default: 202
+    description: VLAN between the node and the router for tenant B's VRF
+  - name: A02_NODE_LINK_B
+    default: 192.0.2.6
+    description: The node's address on tenant B's VLAN
+  - name: A02_ROUTER_LINK_B
+    default: 192.0.2.5
+    description: The router's address on tenant B's VLAN
+  # Shared
+  - name: A02_LINK_PREFIX
+    default: 30
+    description: Prefix length of both VLAN links
+  - name: A02_LINK_MTU
+    default: 1500
+    description: MTU of the VLAN links (no larger than the parent's)
+  - name: A02_PARENT_IFACE
+    default: bond0
+    description: Node interface (NIC or bond) that trunks both VLANs to the router
+  - name: A02_NODE_NAME
+    default: ""
+    description: The node that holds the VLAN links (required; VRF-lite here is single-node, one /30 per VLAN)
+  - name: A02_VM_IMAGE
+    default: quay.io/containerdisks/fedora:latest
+    description: VM container disk
+  - name: A02_VM_PASSWORD
+    default: ""
+    description: Password for the VMs' fedora user, for console and SSH logins (required; keep it in your git-ignored profile)
+  - name: A02_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/ubi-minimal:latest
+    description: Test pod image (needs bash and timeout)
+  - name: A02_EXPECT_A_TO_B
+    default: blocked
+    description: "What verify expects when tenant A connects to tenant B: open, blocked or skip. A plain router that keeps the VRFs apart gives blocked; a firewall between the VRFs decides"
+  - name: A02_EXPECT_B_TO_A
+    default: blocked
+    description: What verify expects when tenant B connects to tenant A (open, blocked or skip)
+stages:
+  - path: stages/10-networks
+    wait:
+      - clusteruserdefinednetwork/${A02_NETWORK_A} --for=condition=NetworkCreated
+      - clusteruserdefinednetwork/${A02_NETWORK_B} --for=condition=NetworkCreated
+      - routeadvertisements/${A02_NETWORK_A} --for=condition=Accepted
+      - routeadvertisements/${A02_NETWORK_B} --for=condition=Accepted
+    explain: |
+      Two primary Layer2 networks: ${A02_NETWORK_A} (${A02_SUBNET_A}) for
+      tenant ${A02_NAME_A} and ${A02_NETWORK_B} (${A02_SUBNET_B}) for tenant
+      ${A02_NAME_B}. Each primary user-defined network already has its own VRF
+      on the node, named after the network. A RouteAdvertisements with
+      targetVRF auto advertises each network inside its own VRF, to the BGP
+      neighbor of the FRRConfiguration with the same network label. Nothing
+      leaves the node yet: the VLAN links come next.
+  - path: stages/20-vrf-links
+    wait:
+      - nncp/${A02_NETWORK_A}-vlan${A02_VLAN_A} --for=condition=Available
+      - nncp/${A02_NETWORK_B}-vlan${A02_VLAN_B} --for=condition=Available
+    explain: |
+      One VLAN interface per tenant on ${A02_PARENT_IFACE}, each put into its
+      tenant's VRF: ${A02_PARENT_IFACE}.${A02_VLAN_A} (${A02_NODE_LINK_A}) in
+      ${A02_NETWORK_A}, ${A02_PARENT_IFACE}.${A02_VLAN_B} (${A02_NODE_LINK_B})
+      in ${A02_NETWORK_B}. That's VRF-lite: separate routing tables, kept apart
+      on the wire by VLAN, with one BGP session per VRF. The sessions to
+      ${A02_ROUTER_LINK_A} and ${A02_ROUTER_LINK_B} come up as soon as the
+      router side is configured.
+  - path: stages/30-workloads
+    wait:
+      - vm/${A02_NAME_A}-vm-01 -n ${A02_NAMESPACE_A} --for=condition=Ready
+      - vm/${A02_NAME_A}-vm-02 -n ${A02_NAMESPACE_A} --for=condition=Ready
+      - vm/${A02_NAME_B}-vm-01 -n ${A02_NAMESPACE_B} --for=condition=Ready
+      - vm/${A02_NAME_B}-vm-02 -n ${A02_NAMESPACE_B} --for=condition=Ready
+      - pod/${A02_NAME_A}-pod-01 -n ${A02_NAMESPACE_A} --for=condition=Ready
+      - pod/${A02_NAME_B}-pod-01 -n ${A02_NAMESPACE_B} --for=condition=Ready
+    explain: |
+      Two VMs in each tenant and test pods (two in ${A02_NAME_A}, one in
+      ${A02_NAME_B}). Each gets an address from its tenant's subnet that it
+      keeps across restarts (persistent IPAM). Inside a tenant, traffic is
+      switched on the Layer2 network. Between tenants there is no path in the
+      cluster at all: packets leave through the tenant's VRF to the router,
+      and the router (or a firewall behind it) decides.

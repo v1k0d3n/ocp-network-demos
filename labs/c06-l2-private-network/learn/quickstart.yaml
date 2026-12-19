@@ -1,0 +1,140 @@
+# OpenShift console QuickStart for this lab. Applied by `labs deploy` after the
+# last stage and removed by `labs destroy`. Open it from ? (Help) > Quick Starts.
+# Text is console Markdown: ```...```{{copy}} adds a copy-to-clipboard button.
+# Only ${UPPER_SNAKE} lab variables may use a dollar sign anywhere in this file.
+apiVersion: console.openshift.io/v1
+kind: ConsoleQuickStart
+metadata:
+  name: lab-c06-l2-private-network
+spec:
+  displayName: "Networking lab: private VM network with no uplink"
+  durationMinutes: 10
+  tags: [networking, udn, virtualization, ocp-network-demos]
+  description: >-
+    Two VMs in two projects share a private Layer2 segment that needs no
+    switch or node configuration, and that nothing off the segment can reach.
+  prerequisites:
+    - "The c06-l2-private-network lab is deployed (labs deploy c06-l2-private-network)."
+  introduction: |-
+    The **c06** lab created one *secondary* Layer2 network, **${C06_NETWORK}**,
+    offered to two projects: **${C06_NAMESPACE_A}** and **${C06_NAMESPACE_B}**.
+
+    - **${C06_VM1_NAME}** (in ${C06_NAMESPACE_A}) and **${C06_VM2_NAME}** (in
+      ${C06_NAMESPACE_B}) each have a second NIC on it, and a web server on
+      port 8080 that listens on that private address only.
+    - Pod **client** in ${C06_NAMESPACE_A} is attached to the segment, so you
+      can test from it.
+    - Pod **outsider** in ${C06_NAMESPACE_B} is not attached.
+
+    In the next few tasks you'll check what can and can't reach the segment.
+  tasks:
+    - title: Look at the private network
+      description: |-
+        1. In the navigation, go to **Networking** > **UserDefinedNetworks**
+           and open **${C06_NETWORK}**. If you prefer the CLI:
+
+           ```
+           oc get clusteruserdefinednetwork ${C06_NETWORK} -o yaml
+           ```{{copy}}
+
+        2. Look at **spec.network**: the topology, the role and the subnet.
+      review:
+        instructions: |-
+          Is the network **Layer2** with role **Secondary** and subnet
+          **${C06_PRIVATE_SUBNET}**, with no physical network name or VLAN?
+        failedTaskHelp: Check that the lab finished deploying with `labs status c06-l2-private-network`.
+      summary:
+        success: |-
+          A segment that lives only in OVN: one logical switch, no router, no
+          uplink. Nothing on the nodes or the physical switch had to change.
+        failed: Try the CLI command above.
+
+    - title: Find the VMs' private addresses
+      description: |-
+        1. Go to **Virtualization** > **VirtualMachines**, select project
+           **${C06_NAMESPACE_A}**, open **${C06_VM1_NAME}** and look at its
+           network interfaces. Do the same for **${C06_VM2_NAME}** in
+           **${C06_NAMESPACE_B}**.
+        2. Or from the CLI:
+
+           ```
+           oc get vmi -n ${C06_NAMESPACE_A} -o custom-columns='VM:.metadata.name,NIC:.status.interfaces[*].name,IP:.status.interfaces[*].ipAddress'
+           oc get vmi -n ${C06_NAMESPACE_B} -o custom-columns='VM:.metadata.name,NIC:.status.interfaces[*].name,IP:.status.interfaces[*].ipAddress'
+           ```{{copy}}
+
+        Note both **private** addresses; the next tasks use them.
+      review:
+        instructions: |-
+          Does each VM have a **private** NIC with an address from
+          **${C06_PRIVATE_SUBNET}**, next to its **default** NIC on the cluster
+          network?
+        failedTaskHelp: A VM that just started may need a minute before its addresses show.
+      summary:
+        success: |-
+          Nobody configured those addresses. OVN-Kubernetes allocated them, and
+          KubeVirt handed them to the guests by DHCP. They stay with the VMs
+          through restarts and live migration.
+        failed: Wait a minute and run the command again.
+
+    - title: VM to VM, across projects
+      description: |-
+        The web server in each VM can fetch a page from another address
+        (**/fetch/IP**), so you can make one VM call the other. Run this from
+        the client pod, replacing **VM1_IP** and **VM2_IP** with the private
+        addresses you noted:
+
+        ```
+        oc exec -n ${C06_NAMESPACE_A} client -- curl -s --max-time 10 http://VM1_IP:8080/fetch/VM2_IP
+        ```{{copy}}
+      review:
+        instructions: Did the command print **${C06_VM2_NAME}**?
+        failedTaskHelp: Check that you used the private addresses, not the cluster-network ones.
+      summary:
+        success: |-
+          ${C06_VM1_NAME} reached ${C06_VM2_NAME} directly, on the same Layer2
+          segment, even though they are in different projects.
+        failed: Run labs verify c06-l2-private-network to see which check fails.
+
+    - title: Try from outside the segment
+      description: |-
+        Pod **outsider** runs in **${C06_NAMESPACE_B}**, the same project as
+        ${C06_VM2_NAME}, but it didn't ask for the private network.
+        **Predict** what happens, then run (replace **VM2_IP**):
+
+        ```
+        oc exec -n ${C06_NAMESPACE_B} outsider -- curl -s --max-time 5 http://VM2_IP:8080/ || echo "no response"
+        ```{{copy}}
+      review:
+        instructions: Did the request time out with **no response**?
+        failedTaskHelp: If it printed the VM's name, check that you ran it from the outsider pod.
+      summary:
+        success: |-
+          The outsider only has a cluster-network interface, and nothing routes
+          to the private subnet. Being in a selected project makes the network
+          available; only an attachment puts a workload on it.
+        failed: Run labs verify c06-l2-private-network to see which check fails.
+
+    - title: Look for a gateway
+      description: |-
+        Ask ${C06_VM1_NAME} for its routing table (replace **VM1_IP**):
+
+        ```
+        oc exec -n ${C06_NAMESPACE_A} client -- curl -s --max-time 5 http://VM1_IP:8080/routes
+        ```{{copy}}
+      review:
+        instructions: |-
+          Does the **default** route use **enp1s0** (the cluster network), and
+          does the **${C06_PRIVATE_SUBNET}** line have no **via**?
+        failedTaskHelp: The private NIC is enp2s0 in the Fedora guest.
+      summary:
+        success: |-
+          The private segment has no router, so there is no gateway and no way
+          off it. The VM still reaches everything else through its default NIC.
+        failed: Compare the output with the VM's interfaces from task 2.
+  conclusion: |-
+    You saw two VMs in two projects share **${C06_NETWORK}**, a private segment
+    with no uplink, and that nothing off the segment can reach them.
+
+    For a terminal version with predictions, run
+    `labs learn c06-l2-private-network`. Remove the lab with
+    `labs destroy c06-l2-private-network`.

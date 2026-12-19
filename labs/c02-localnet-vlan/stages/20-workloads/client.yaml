@@ -5,9 +5,9 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: client
-  namespace: lab-c02-vlan
+  namespace: ${C02_NAMESPACE}
   annotations:
-    k8s.v1.cni.cncf.io/networks: '[{"name": "lab-c02-vlan", "interface": "vlan0", "ips": ["${C02_CLIENT_IP}/${C02_PREFIX}"]}]'
+    k8s.v1.cni.cncf.io/networks: '[{"name": "${C02_NETWORK}", "interface": "vlan0", "ips": ["${C02_CLIENT_IP}/${C02_PREFIX}"]}]'
 spec:
   containers:
     - name: client

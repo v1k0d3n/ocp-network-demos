@@ -1,0 +1,41 @@
+# Two test pods. "client" asks for the private network (interface private0),
+# so it is on the segment and can test the VMs. "outsider" is in the other
+# selected namespace but has no annotation, so it stays on the cluster
+# network only: it shows what everything off the segment sees.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: "${C06_NAMESPACE_A}"
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[{"name": "${C06_NETWORK}", "interface": "private0"}]'
+spec:
+  containers:
+    - name: client
+      image: "${C06_TEST_IMAGE}"
+      command: ["sleep", "infinity"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: outsider
+  namespace: "${C06_NAMESPACE_B}"
+spec:
+  containers:
+    - name: outsider
+      image: "${C06_TEST_IMAGE}"
+      command: ["sleep", "infinity"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault
