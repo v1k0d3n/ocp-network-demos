@@ -89,6 +89,8 @@ Each script takes `show | apply | remove | status`, reads the same
 |---|---|---|---|
 | `c02-localnet-vlan` | none | | Needs only a gateway on the VLAN (`C02_GATEWAY_IP`), no BGP |
 | `c21-udn-tenant-isolation` | none | | No external router |
+| `c33-egress-control` | `labs/c33-egress-control/router/echo-server.sh` | `C33_ECHO_SSH`, `C33_ECHO_PORT` | Nothing in FRR: a plain test host. Starts a transient HTTP echo server (`ond-c33-echo`) that replies with the caller's source address; any Linux host works |
+| `a02-vrf-lite` | `labs/a02-vrf-lite/router/vrf-lite.sh` | `A02_ROUTER_PARENT`, `A02_ROUTER_SSH`, optional `A02_ROUTER_TABLE_A/_B`, `A02_ROUTER_VIA_DEFAULT` | Per tenant a VRF, a VLAN interface in it and a BGP instance in that VRF with the node as neighbor; optionally connects each VRF to the default VRF so a firewall can sit between tenants |
 | `c30-metallb-bgp` | `labs/c30-metallb-bgp/router/bgp-peer.sh` | `C30_NODE_ADDRESSES`, `C30_ROUTER_SSH`; `C30_ROUTER_ADDRESS`/`C30_ROUTER_ASN` = this host | An IPv4 eBGP neighbor per node that accepts the network's prefix and the VIPs |
 | `a04-evpn-mac-vrf` | `labs/a04-evpn-mac-vrf/router/evpn-peer.sh` | `A04_NODE_ADDRESSES`, `A04_ROUTER_SSH` | EVPN neighbors, a bridge and VXLAN device for the VNI, a test host on the stretched segment |
 | `a03-evpn-ip-vrf` | `labs/a03-evpn-ip-vrf/router/evpn-ip-vrf.sh` | `A03_NODE_ADDRESSES`, `A03_ROUTER_SSH` | EVPN neighbors, one VRF and L3VNI per tenant, a routed test host behind each |
