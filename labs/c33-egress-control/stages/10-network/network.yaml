@@ -1,0 +1,33 @@
+# The gold network (by default lab-c33-net): a primary Layer3
+# ClusterUserDefinedNetwork. Everything in the namespace gets its address from
+# it. EgressIP supports Layer3 primary networks; it does not support Layer2
+# ones. Nothing here is advertised: the network's own subnet never leaves the
+# cluster, because egress traffic is translated to the EgressIP.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${C33_NAMESPACE}"
+  labels:
+    # Selected by the network and by the EgressIP.
+    network: "${C33_NETWORK}"
+    # Primary-network namespaces must carry this label from creation.
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: "${C33_NETWORK}"
+  labels:
+    network: "${C33_NETWORK}"
+spec:
+  namespaceSelector:
+    matchLabels:
+      network: "${C33_NETWORK}"
+  network:
+    topology: Layer3
+    layer3:
+      role: Primary
+      mtu: ${C33_MTU}
+      subnets:
+        - cidr: "${C33_SUBNET}"
+          hostSubnet: ${C33_HOST_SUBNET}

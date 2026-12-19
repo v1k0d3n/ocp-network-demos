@@ -1,0 +1,54 @@
+# Egress controls for the namespace, created before any workload starts.
+#
+# EgressIP (cluster-scoped): every pod and VM in a namespace labeled
+# network=<network> leaves the cluster with source C33_EGRESS_IP. OVN-Kubernetes
+# picks a node labeled k8s.ovn.org/egress-assignable whose subnet contains the
+# address, and that node answers ARP for it. A podSelector (for example on
+# vm.kubevirt.io/name) would narrow it to some workloads; without one, the
+# whole namespace shares the address.
+apiVersion: k8s.ovn.org/v1
+kind: EgressIP
+metadata:
+  name: "${C33_NETWORK}-egress"
+  labels:
+    network: "${C33_NETWORK}"
+spec:
+  egressIPs:
+    - "${C33_EGRESS_IP}"
+  namespaceSelector:
+    matchLabels:
+      network: "${C33_NETWORK}"
+---
+# EgressFirewall (namespaced): which destinations outside the cluster the
+# namespace may reach. It must be named "default"; there is one per namespace.
+# Rules are evaluated in order and the first match wins, so the deny-all goes
+# last. Traffic inside the network (pod to pod, pod to VM) is not affected.
+apiVersion: k8s.ovn.org/v1
+kind: EgressFirewall
+metadata:
+  name: default
+  namespace: "${C33_NAMESPACE}"
+spec:
+  egress:
+    # Cluster DNS. On a primary user-defined network the cluster's DNS service
+    # sits on the default network, which the EgressFirewall treats as outside:
+    # without this rule the final deny also blocks name resolution.
+    - type: Allow
+      to:
+        cidrSelector: "${C33_DNS_SERVICE_IP}/32"
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - type: Allow
+      to:
+        cidrSelector: "${C33_ALLOWED_CIDR}"
+    # OVN-Kubernetes resolves the name and updates the rule when the
+    # addresses change.
+    - type: Allow
+      to:
+        dnsName: "${C33_ALLOWED_FQDN}"
+    - type: Deny
+      to:
+        cidrSelector: 0.0.0.0/0  # every IPv4 destination; public-safety:allow (the default route, not an address)

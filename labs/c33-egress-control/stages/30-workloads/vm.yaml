@@ -1,0 +1,74 @@
+# The VM. Its only NIC is on the network, bridged to the pod's primary
+# interface, so its address comes from the node's slice of C33_SUBNET.
+#
+# cloud-init starts a small web server on port 8080:
+#   /                 this VM's name
+#   /fetch?url=<url>  this VM fetches <url> and returns the body, "HTTP <code>"
+#                     if the server answered with an error, or "unreachable"
+# /fetch makes the VM itself originate traffic, so the client pod can test the
+# VM's egress (source address, allowlist) without logging in to the guest.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${C33_VM_NAME}"
+  namespace: "${C33_NAMESPACE}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: "${C33_VM_NAME}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              bridge: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${C33_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              write_files:
+                - path: /usr/local/bin/c33-web.py
+                  content: |
+                    import sys, urllib.error, urllib.parse, urllib.request
+                    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+                    def fetch(url):
+                        try: return urllib.request.urlopen(url, timeout=3).read().decode()
+                        except urllib.error.HTTPError as e: return "HTTP %d" % e.code
+                        except (OSError, ValueError): return "unreachable"
+
+                    class Handler(BaseHTTPRequestHandler):
+                        def do_GET(self):
+                            u = urllib.parse.urlsplit(self.path)
+                            if u.path == "/": body = sys.argv[1]
+                            elif u.path == "/fetch": body = fetch(urllib.parse.parse_qs(u.query).get("url", [""])[0])
+                            else: return self.send_error(404)
+                            data = (body.strip() + "\n").encode()
+                            self.send_response(200)
+                            self.send_header("Content-Length", str(len(data)))
+                            self.end_headers()
+                            self.wfile.write(data)
+
+                    ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+              runcmd:
+                - systemd-run --unit c33-web python3 /usr/local/bin/c33-web.py ${C33_VM_NAME}

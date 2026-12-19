@@ -1,0 +1,177 @@
+# OpenShift console QuickStart for this lab. Applied by `labs deploy` after the
+# last stage and removed by `labs destroy`. Open it from ? (Help) > Quick Starts.
+# Text is console Markdown: ```...```{{copy}} adds a copy-to-clipboard button.
+# Only ${UPPER_SNAKE} lab variables may use a dollar sign anywhere in this file.
+apiVersion: console.openshift.io/v1
+kind: ConsoleQuickStart
+metadata:
+  name: lab-c33-egress-control
+spec:
+  displayName: "Networking lab: fixed egress source IP and destination allowlist"
+  durationMinutes: 10
+  tags: [networking, udn, egress, virtualization, ocp-network-demos]
+  description: >-
+    A VM and a pod in one project leave the cluster with the same EgressIP,
+    and an EgressFirewall lets them reach only the destinations on an
+    allowlist.
+  prerequisites:
+    - "The c33-egress-control lab is deployed (labs deploy c33-egress-control)."
+    - "The lab's echo server is running (labs/c33-egress-control/router/echo-server.sh apply)."
+  introduction: |-
+    The **c33** lab created project **${C33_NAMESPACE}** on the primary Layer3
+    network **${C33_NETWORK}**, with:
+
+    - VM **${C33_VM_NAME}**, whose web server on port 8080 can fetch a URL for
+      you (**/fetch?url=...**), so you can test the VM's own traffic;
+    - pod **client**;
+    - an **EgressIP**, **${C33_EGRESS_IP}**, for the whole project;
+    - an **EgressFirewall** that allows cluster DNS, **${C33_ALLOWED_CIDR}**
+      and **${C33_ALLOWED_FQDN}**, and denies everything else.
+
+    An echo server outside the cluster, **${C33_ECHO_URL}**, replies with the
+    source address it sees. In the next tasks you'll see which source the
+    outside world gets, and what the allowlist lets through.
+  tasks:
+    - title: Find the EgressIP
+      description: |-
+        1. Go to **Home** > **Search**, choose resource **EgressIP** and open
+           **${C33_NETWORK}-egress**. If you prefer the CLI:
+
+           ```
+           oc get egressip ${C33_NETWORK}-egress
+           oc get egressip ${C33_NETWORK}-egress -o yaml
+           ```{{copy}}
+
+        2. Look at **spec.namespaceSelector** and at **status**: the node
+           that holds the address.
+      review:
+        instructions: |-
+          Is **${C33_EGRESS_IP}** assigned to a node, and does the EgressIP
+          select namespaces by the label **network: ${C33_NETWORK}**?
+        failedTaskHelp: |-
+          An unassigned EgressIP usually means no node is labeled
+          k8s.ovn.org/egress-assignable, or the address isn't on any such
+          node's subnet.
+      summary:
+        success: |-
+          The node answers ARP for the EgressIP, so the network outside needs
+          no change. The project is selected, not the workloads: anything that
+          starts in it gets this source.
+        failed: Run labs verify c33-egress-control to see which check fails.
+
+    - title: Read the allowlist
+      description: |-
+        1. Go to **Home** > **Search**, select project **${C33_NAMESPACE}**,
+           choose resource **EgressFirewall** and open **default**. Or:
+
+           ```
+           oc get egressfirewall default -n ${C33_NAMESPACE} -o yaml
+           ```{{copy}}
+
+        2. Read **spec.egress** from top to bottom: rules are checked in
+           order and the first match wins.
+      review:
+        instructions: |-
+          Is the last rule a **Deny** for every IPv4 destination, and does **status** say
+          **EgressFirewall Rules applied**?
+        failedTaskHelp: The EgressFirewall must be named default; there is one per project.
+      summary:
+        success: |-
+          Allow what's listed, deny the rest. The first rule allows the
+          cluster DNS Service: on a primary user-defined network it counts as
+          outside, so without it the deny-all would break name resolution.
+        failed: Check that the lab finished deploying with labs status c33-egress-control.
+
+    - title: The pod's source address, seen from outside
+      description: |-
+        **Predict** which address the echo server will report: the pod's
+        own address, the node's address, or something else. Then run:
+
+        ```
+        oc exec -n ${C33_NAMESPACE} client -- curl -s --max-time 5 ${C33_ECHO_URL}
+        ```{{copy}}
+      review:
+        instructions: Did the echo server report **${C33_EGRESS_IP}**?
+        failedTaskHelp: |-
+          No answer at all? Check that the echo server runs
+          (router/echo-server.sh status) and that its address is inside
+          ${C33_ALLOWED_CIDR}.
+      summary:
+        success: |-
+          The node holding the EgressIP translated the source. The pod's
+          address never appears outside the cluster.
+        failed: Run labs verify c33-egress-control to see which check fails.
+
+    - title: The VM's source address
+      description: |-
+        1. Find the VM's address in **Virtualization** > **VirtualMachines**
+           (project **${C33_NAMESPACE}**, **${C33_VM_NAME}**), or:
+
+           ```
+           oc get vmi ${C33_VM_NAME} -n ${C33_NAMESPACE} -o jsonpath='{.status.interfaces[0].ipAddress}'
+           ```{{copy}}
+
+        2. Ask the VM to fetch the echo server, replacing **VM_IP** with that
+           address (keep the quotes):
+
+           ```
+           oc exec -n ${C33_NAMESPACE} client -- curl -s --max-time 10 'http://VM_IP:8080/fetch?url=${C33_ECHO_URL}'
+           ```{{copy}}
+      review:
+        instructions: Did the VM's request also arrive from **${C33_EGRESS_IP}**?
+        failedTaskHelp: The VM can take a minute to boot after it reports Ready; try again.
+      summary:
+        success: |-
+          Same project, same source, whatever the workload type. The
+          perimeter firewall keeps one allowlist entry for the tenant, and
+          logs trace every request back to it.
+        failed: Run labs verify c33-egress-control to see which check fails.
+
+    - title: Try a destination that isn't listed
+      description: |-
+        **${C33_BLOCKED_URL}** is up and reachable from outside the cluster,
+        but it isn't on the allowlist. **Predict** what happens, then run:
+
+        ```
+        oc exec -n ${C33_NAMESPACE} client -- curl -s --max-time 5 ${C33_BLOCKED_URL} || echo "no response"
+        ```{{copy}}
+
+        From the VM, replacing **VM_IP**:
+
+        ```
+        oc exec -n ${C33_NAMESPACE} client -- curl -s --max-time 10 'http://VM_IP:8080/fetch?url=${C33_BLOCKED_URL}'
+        ```{{copy}}
+      review:
+        instructions: Did the pod get **no response**, and the VM print **unreachable**?
+        failedTaskHelp: If it answered, check that C33_BLOCKED_URL is outside ${C33_ALLOWED_CIDR}.
+      summary:
+        success: |-
+          The deny-all dropped it before it left the node, for the pod and the
+          VM alike. A drop, not a reject: clients just time out.
+        failed: Run labs verify c33-egress-control to see which check fails.
+
+    - title: Inside the network nothing changed
+      description: |-
+        The last rule denies every IPv4 destination. **Predict** whether the pod can still
+        reach the VM, then run (replace **VM_IP**):
+
+        ```
+        oc exec -n ${C33_NAMESPACE} client -- curl -s --max-time 5 http://VM_IP:8080/
+        ```{{copy}}
+      review:
+        instructions: Did the VM answer with its name, **${C33_VM_NAME}**?
+        failedTaskHelp: Check that you used the VM's address from the previous task.
+      summary:
+        success: |-
+          The EgressFirewall filters traffic leaving the network, not traffic
+          on it. Use NetworkPolicy for that.
+        failed: Run labs verify c33-egress-control to see which check fails.
+  conclusion: |-
+    You saw a VM and a pod in **${C33_NAMESPACE}** leave the cluster with one
+    source address, **${C33_EGRESS_IP}**, and reach only the destinations on
+    the EgressFirewall's allowlist.
+
+    For a terminal version with predictions, run
+    `labs learn c33-egress-control`. Remove the lab with
+    `labs destroy c33-egress-control`, then stop the echo server with
+    `labs/c33-egress-control/router/echo-server.sh remove`.
