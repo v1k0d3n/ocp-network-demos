@@ -1,0 +1,136 @@
+# Tenant B: two VMs and one test pod (the pod is what the lab tests from).
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${A02_NAME_B}-vm-01"
+  namespace: "${A02_NAMESPACE_B}"
+  labels:
+    tenant: "${A02_NAME_B}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/vm: "${A02_NAME_B}-vm-01"
+        tenant: "${A02_NAME_B}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          # One NIC, bridged onto the tenant's primary network: the VM's
+          # only network is the tenant's network.
+          interfaces:
+            - name: default
+              bridge: {}
+          rng: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${A02_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            # The password comes from your profile, never from this file.
+            userData: |
+              #cloud-config
+              hostname: ${A02_NAME_B}-vm-01
+              user: fedora
+              password: "${A02_VM_PASSWORD}"
+              chpasswd: { expire: False }
+              ssh_pwauth: True
+              package_update: false
+              runcmd:
+                - dnf install -y iproute iputils bind-utils traceroute curl 2>/dev/null || true
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${A02_NAME_B}-vm-02"
+  namespace: "${A02_NAMESPACE_B}"
+  labels:
+    tenant: "${A02_NAME_B}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/vm: "${A02_NAME_B}-vm-02"
+        tenant: "${A02_NAME_B}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          # One NIC, bridged onto the tenant's primary network: the VM's
+          # only network is the tenant's network.
+          interfaces:
+            - name: default
+              bridge: {}
+          rng: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${A02_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            # The password comes from your profile, never from this file.
+            userData: |
+              #cloud-config
+              hostname: ${A02_NAME_B}-vm-02
+              user: fedora
+              password: "${A02_VM_PASSWORD}"
+              chpasswd: { expire: False }
+              ssh_pwauth: True
+              package_update: false
+              runcmd:
+                - dnf install -y iproute iputils bind-utils traceroute curl 2>/dev/null || true
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "${A02_NAME_B}-pod-01"
+  namespace: "${A02_NAMESPACE_B}"
+  labels:
+    app: "${A02_NAME_B}-pod"
+    tenant: "${A02_NAME_B}"
+spec:
+  containers:
+    - name: tools
+      image: "${A02_TEST_IMAGE}"
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          microdnf install -y iproute iputils bind-utils traceroute curl 2>/dev/null || true
+          echo "ready; sleeping forever"
+          sleep infinity
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

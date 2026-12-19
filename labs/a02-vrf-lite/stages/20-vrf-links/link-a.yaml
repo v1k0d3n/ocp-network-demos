@@ -1,0 +1,29 @@
+# Tenant A's VLAN link to the router, placed in the tenant's VRF. The VRF
+# itself belongs to OVN-Kubernetes (it exists because the network exists);
+# nmstate only adds the VLAN interface to it as a port ("controller").
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: "${A02_NETWORK_A}-vlan${A02_VLAN_A}"
+  labels:
+    network: "${A02_NETWORK_A}"
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: "${A02_NODE_NAME}"
+  desiredState:
+    interfaces:
+      - name: "${A02_PARENT_IFACE}.${A02_VLAN_A}"
+        type: vlan
+        state: up
+        mtu: ${A02_LINK_MTU}
+        controller: "${A02_NETWORK_A}"
+        vlan:
+          base-iface: "${A02_PARENT_IFACE}"
+          id: ${A02_VLAN_A}
+        ipv4:
+          enabled: true
+          address:
+            - ip: "${A02_NODE_LINK_A}"
+              prefix-length: ${A02_LINK_PREFIX}
+        ipv6:
+          enabled: false
