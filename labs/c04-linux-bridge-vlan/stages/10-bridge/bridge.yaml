@@ -1,0 +1,35 @@
+# The node side, applied only when C04_NIC is set (see `when:` in lab.yml).
+# A Linux bridge on a spare NIC that the switch trunks. The NIC must have no
+# address and no other configuration; nmstate moves it into the bridge. The
+# port allows only the lab's VLAN; add more trunk tags for more VLANs.
+#
+# `labs destroy` sets the bridge to absent before deleting this policy, so the
+# NIC is released again. With C04_NIC empty the lab uses an existing bridge,
+# and this file is never applied, planned or destroyed.
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: lab-c04-${C04_BRIDGE}
+spec:
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  desiredState:
+    interfaces:
+      - name: ${C04_BRIDGE}
+        type: linux-bridge
+        state: up
+        description: ocp-network-demos c04 Linux bridge
+        ipv4:
+          enabled: false
+        ipv6:
+          enabled: false
+        bridge:
+          options:
+            stp:
+              enabled: false
+          port:
+            - name: ${C04_NIC}
+              vlan:
+                mode: trunk
+                trunk-tags:
+                  - id: ${C04_VLAN_ID}

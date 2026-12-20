@@ -1,0 +1,61 @@
+# The VLAN as two NetworkAttachmentDefinitions on the same Linux bridge.
+# cnv-bridge is OpenShift Virtualization's bridge CNI plugin: each VM or pod
+# NIC becomes a port on the node's bridge, tagged with the VLAN. OVN-Kubernetes
+# is not in the path. The resourceName annotation lets the scheduler place
+# workloads only on nodes that have the bridge (bridge-marker reports it).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${C04_NAMESPACE}
+  labels:
+    network: ${C04_NETWORK}
+---
+# An ordinary VLAN port. Static IPAM with the "ips" capability lets a pod ask
+# for its address in its network selection annotation.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: ${C04_NETWORK}
+  namespace: ${C04_NAMESPACE}
+  labels:
+    network: ${C04_NETWORK}
+  annotations:
+    k8s.v1.cni.cncf.io/resourceName: bridge.network.kubevirt.io/${C04_BRIDGE}
+spec:
+  config: |-
+    {
+      "cniVersion": "0.3.1",
+      "name": "${C04_NETWORK}",
+      "type": "cnv-bridge",
+      "bridge": "${C04_BRIDGE}",
+      "vlan": ${C04_VLAN_ID},
+      "macspoofchk": true,
+      "capabilities": { "ips": true },
+      "ipam": { "type": "static" }
+    }
+---
+# The same VLAN, with port isolation: ports made from this network get the
+# bridge's "isolated" flag, and the bridge never forwards between two isolated
+# ports. They still reach every non-isolated port: the uplink (and so the
+# gateway) and pods or VMs on the network above. No IPAM: VMs set their own
+# address in the guest.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: ${C04_NETWORK}-isolated
+  namespace: ${C04_NAMESPACE}
+  labels:
+    network: ${C04_NETWORK}
+  annotations:
+    k8s.v1.cni.cncf.io/resourceName: bridge.network.kubevirt.io/${C04_BRIDGE}
+spec:
+  config: |-
+    {
+      "cniVersion": "0.3.1",
+      "name": "${C04_NETWORK}-isolated",
+      "type": "cnv-bridge",
+      "bridge": "${C04_BRIDGE}",
+      "vlan": ${C04_VLAN_ID},
+      "macspoofchk": true,
+      "portIsolation": true
+    }

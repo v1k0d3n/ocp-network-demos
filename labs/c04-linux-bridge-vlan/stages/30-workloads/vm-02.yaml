@@ -1,0 +1,88 @@
+# The second VM, built exactly like the first (see vm-01.yaml for the
+# details): its VLAN NIC is on the same isolated network, with its own
+# address and MAC.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: ${C04_VM2_NAME}
+  namespace: ${C04_NAMESPACE}
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: ${C04_VM2_NAME}
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+            - name: vlan
+              bridge: {}
+              macAddress: "${C04_VM2_MAC}"
+          rng: {}
+      networks:
+        - name: default
+          pod: {}
+        - name: vlan
+          multus:
+            networkName: ${C04_NETWORK}-isolated
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${C04_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            # The password comes from your profile, never from this file.
+            userData: |
+              #cloud-config
+              hostname: ${C04_VM2_NAME}
+              user: fedora
+              password: "${C04_VM_PASSWORD}"
+              chpasswd: { expire: False }
+              write_files:
+                - path: /usr/local/bin/c04-web.py
+                  content: |
+                    import ipaddress, subprocess, sys, urllib.request
+                    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+                    NAME, ADDR = sys.argv[1], sys.argv[2]
+                    sh = lambda *cmd: subprocess.run(cmd, capture_output=True, text=True)
+
+                    def answer(path):
+                        p = path.strip("/").split("/")
+                        if p == [""]: return NAME
+                        ip = str(ipaddress.ip_address(p[1]))
+                        if p[0] == "ping":
+                            return "unreachable" if sh("ping", "-c2", "-W2", ip).returncode else "reachable"
+                        if p[0] == "fetch":
+                            try: return urllib.request.urlopen("http://" + ip + ":8080/", timeout=3).read().decode()
+                            except OSError: return "unreachable"
+
+                    class Handler(BaseHTTPRequestHandler):
+                        def do_GET(self):
+                            try: body = answer(self.path)
+                            except (ValueError, IndexError): body = None
+                            if body is None: return self.send_error(404)
+                            data = (body.rstrip("\n") + "\n").encode()
+                            self.send_response(200)
+                            self.send_header("Content-Length", str(len(data)))
+                            self.end_headers()
+                            self.wfile.write(data)
+
+                    ThreadingHTTPServer((ADDR, 8080), Handler).serve_forever()
+              runcmd:
+                - nmcli connection add type ethernet con-name vlan ethernet.mac-address ${C04_VM2_MAC} ipv4.method manual ipv4.addresses ${C04_VM2_IP}/${C04_PREFIX} ipv6.method disabled
+                - nmcli connection up vlan
+                - systemd-run --unit c04-web --property Restart=on-failure python3 /usr/local/bin/c04-web.py ${C04_VM2_NAME} ${C04_VM2_IP}

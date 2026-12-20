@@ -1,0 +1,22 @@
+# A test pod on the shared (non-isolated) network. The network selection
+# annotation attaches it as interface vlan0 with a static address. Because its
+# port is not isolated, it reaches both VMs, as the gateway does.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: ${C04_NAMESPACE}
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[{"name": "${C04_NETWORK}", "interface": "vlan0", "ips": ["${C04_CLIENT_IP}/${C04_PREFIX}"]}]'
+spec:
+  containers:
+    - name: client
+      image: "${C04_TEST_IMAGE}"
+      command: ["sleep", "infinity"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

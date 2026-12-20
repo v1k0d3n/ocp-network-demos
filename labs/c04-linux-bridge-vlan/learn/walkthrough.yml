@@ -1,0 +1,78 @@
+# Guided walkthrough: run with `labs learn c04-linux-bridge-vlan` after deploying.
+title: "A VLAN on a Linux bridge, with port isolation"
+intro: |
+  VLAN ${C04_VLAN_ID} reaches VMs through the node's Linux bridge
+  ${C04_BRIDGE} instead of OVN. Two VMs sit on an isolated network, a test pod
+  on a shared one. Predict first, then press Enter.
+steps:
+  - title: "The bridge is node configuration"
+    run: |
+      oc get nodenetworkstates -o json | yq -p json -r '.items[] | .metadata.name as $n
+        | .status.currentState.interfaces[] | select(.name == strenv(C04_BRIDGE))
+        | "node=" + $n + "  bridge=" + .name + "  type=" + .type + "  uplink=" + ((.bridge.port // []) | map(select(.name | test("^veth") | not) | .name) | join(","))
+          + "  workload ports=" + ((.bridge.port // []) | map(select(.name | test("^veth"))) | length | tostring)'
+      if [ -n "${C04_NIC}" ]; then oc get nncp lab-c04-${C04_BRIDGE}; else echo "C04_NIC is empty: the lab uses this existing bridge and created no policy"; fi
+    notice: |
+      The bridge is a node object, made by a NodeNetworkConfigurationPolicy
+      (the lab's own when C04_NIC is set, or one an administrator already
+      had). Its uplink is the physical NIC, and every VM or pod NIC attached
+      to it adds a veth port, like a port on a switch. Localnet (c02) hides
+      the node's bridge behind a bridge mapping; here you see it.
+
+  - title: "Two networks, one VLAN"
+    predict: "Both networks name the same bridge and VLAN. What could make them behave differently?"
+    run: |
+      for n in ${C04_NETWORK} ${C04_NETWORK}-isolated; do
+        oc get network-attachment-definitions $n -n ${C04_NAMESPACE} -o json \
+          | yq -p json -r '.spec.config | from_yaml | .name + ":  type=" + .type + "  bridge=" + .bridge + "  vlan=" + (.vlan | tostring) + "  portIsolation=" + ((.portIsolation // false) | tostring)'
+      done
+    notice: |
+      One flag: portIsolation. The NetworkAttachmentDefinition is the whole
+      VLAN definition here, written by hand in the namespace, not generated
+      from a cluster-wide network as with Localnet.
+
+  - title: "Where each workload attached"
+    run: |
+      oc get vmi -n ${C04_NAMESPACE} -o json | yq -p json -r '.items[] | .metadata.name as $n | .status.interfaces[]
+        | select(.name == "vlan") | $n + "  vlan NIC " + (.ipAddress // "(booting)") + "  mac " + .mac + "  network=" + strenv(C04_NETWORK) + "-isolated"'
+      oc get pod client -n ${C04_NAMESPACE} -o json \
+        | yq -p json -r '.metadata.annotations["k8s.v1.cni.cncf.io/network-status"] | from_yaml
+            | .[] | select(.interface == "vlan0") | "client  vlan0 " + (.ips | join(", ")) + "  network=" + .name'
+    notice: |
+      Both VMs are on the isolated network with addresses from cloud-init
+      (${C04_VM1_IP} and ${C04_VM2_IP}). The test pod is on the shared network
+      with ${C04_CLIENT_IP}. All of them keep their first NIC on the cluster
+      network, which holds the default route.
+
+  - title: "The pod reaches both VMs"
+    predict: "The VMs' ports are isolated. Can the test pod reach them?"
+    run: |
+      for ip in ${C04_VM1_IP} ${C04_VM2_IP}; do
+        printf '%s says: %s\n' "$ip" "$(http_body ${C04_NAMESPACE} client http://$ip:8080/ | tr -d '\n')"
+      done
+    notice: |
+      Yes. Isolation only stops traffic between two isolated ports. The pod's
+      port is not isolated, so it talks to both VMs, just as the uplink does.
+
+  - title: "Everyone reaches the gateway"
+    run: |
+      if icmp_ping ${C04_NAMESPACE} client "${C04_GATEWAY_IP}"; then echo "client: gateway ${C04_GATEWAY_IP} answered"; else echo "client: gateway ${C04_GATEWAY_IP} did not answer"; fi
+      for ip in ${C04_VM1_IP} ${C04_VM2_IP}; do
+        printf 'VM %s pings the gateway: %s\n' "$ip" "$(http_body ${C04_NAMESPACE} client http://$ip:8080/ping/${C04_GATEWAY_IP} | tr -d '\n')"
+      done
+    notice: |
+      The gateway is behind the uplink, a non-isolated port, so both VMs reach
+      it. Each VM's /ping page runs ping inside the guest, so this is the VM's
+      own traffic, leaving the node tagged VLAN ${C04_VLAN_ID}.
+
+  - title: "The VMs can't reach each other"
+    predict: "Same bridge, same VLAN, same subnet. Can ${C04_VM1_NAME} ping ${C04_VM2_NAME}?"
+    run: |
+      printf '%s -> %s ping:  %s\n' ${C04_VM1_NAME} ${C04_VM2_NAME} "$(http_body ${C04_NAMESPACE} client http://${C04_VM1_IP}:8080/ping/${C04_VM2_IP} | tr -d '\n')"
+      printf '%s -> %s ping:  %s\n' ${C04_VM2_NAME} ${C04_VM1_NAME} "$(http_body ${C04_NAMESPACE} client http://${C04_VM2_IP}:8080/ping/${C04_VM1_IP} | tr -d '\n')"
+      printf '%s -> %s fetch: %s\n' ${C04_VM1_NAME} ${C04_VM2_NAME} "$(http_body ${C04_NAMESPACE} client http://${C04_VM1_IP}:8080/fetch/${C04_VM2_IP} | tr -d '\n')"
+    notice: |
+      No: the Linux bridge drops frames between two isolated ports, so even
+      ARP between the VMs fails. That's a private VLAN's "isolated" port type,
+      with the uplink and the pod as "promiscuous" ports, and no switch
+      configuration needed.
