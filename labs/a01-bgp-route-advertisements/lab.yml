@@ -1,0 +1,93 @@
+id: a01-bgp-route-advertisements
+title: "Routable VM networks with BGP, no NAT, the green network"
+summary: >-
+  A network administrator wants VMs and pods on a cluster network to be
+  reachable from the data center at their own addresses, the way routed VM
+  segments are today, and wants their outbound traffic to leave from a known
+  address. This lab creates a primary Layer3 network whose node slices are
+  advertised over BGP to the upstream router in the default VRF, two
+  EgressIPs (one for pods, one for VMs) advertised on the same session, and
+  two VMs and two pods on the network. Inbound, the router reaches each
+  workload directly; outbound, each workload leaves from its EgressIP.
+bucket: advanced
+catalog: [A-01, A-06]
+topology: sno
+fabric: router
+requires:
+  min_ocp: "4.20"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged]
+  # Also needed: FRR-K8s with route advertisements enabled
+  # (components/frr-route-advertisements), and a router that peers with the
+  # nodes in the default VRF and accepts the advertised prefixes.
+  components: [frr-route-advertisements]
+variables:
+  - name: A01_NETWORK
+    default: lab-a01-green
+    description: Name of the network; also names its FRRConfiguration and RouteAdvertisements, and is their "network" label
+  - name: A01_NAMESPACE
+    default: lab-a01-green
+    description: Namespace for the VMs and pods (must start with lab- when running with the scoped lab-runner token)
+  - name: A01_NAME
+    default: green
+    description: Short name for the workloads (<name>-vm-01, <name>-pod-01, ...) and the EgressIPs (<name>-egress-pods, <name>-egress-vms)
+  - name: A01_SUBNET
+    default: 198.51.100.0/24
+    description: The network's subnet; each node gets a slice of size A01_HOST_SUBNET, and that slice is what gets advertised
+  - name: A01_HOST_SUBNET
+    default: 26
+    description: Prefix length of each node's slice of A01_SUBNET
+  - name: A01_ROUTER_ADDRESS
+    default: ""
+    description: Upstream router the nodes peer with in the default VRF (required)
+  - name: A01_ROUTER_ASN
+    default: ""
+    description: The upstream router's ASN (required)
+  - name: A01_EGRESS_IP_PODS
+    default: ""
+    description: EgressIP for the network's pods, a free address on the nodes' own network (required)
+  - name: A01_EGRESS_IP_VMS
+    default: ""
+    description: EgressIP for the network's VMs, a free address on the nodes' own network (required)
+  - name: A01_VM_IMAGE
+    default: quay.io/containerdisks/fedora:40
+    description: VM container disk
+  - name: A01_VM_PASSWORD
+    default: ""
+    description: Password of the fedora user in the VMs, for the console (required; keep it in your git-ignored profile)
+  - name: A01_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/ubi-minimal:latest
+    description: Image of the test pods (needs bash and curl)
+  - name: A01_ECHO_URL
+    default: none
+    description: An HTTP server beyond the router that answers with the client address it sees (labs/c33-egress-control/router/echo-server.sh runs one); verify and the walkthrough use it to show each workload's source address. "none" skips that check
+  - name: A01_CLIENT_SSH
+    default: ""
+    optional: true
+    description: Optional. Where to test the direct inbound path from, beyond the router; "local" for this machine, or user@host
+stages:
+  - path: stages/10-network
+    wait:
+      - clusteruserdefinednetwork/${A01_NETWORK} --for=condition=NetworkCreated
+      - routeadvertisements/${A01_NETWORK} --for=condition=Accepted
+    explain: |
+      The network ${A01_NETWORK}: a primary Layer3 ClusterUserDefinedNetwork on
+      ${A01_SUBNET}. Each node gets a /${A01_HOST_SUBNET} slice, and a
+      RouteAdvertisements (no targetVRF: the default VRF) announces that slice
+      to ${A01_ROUTER_ADDRESS} (AS ${A01_ROUTER_ASN}) over the session in the
+      FRRConfiguration it selects by label.
+  - path: stages/20-egress
+    explain: |
+      Two EgressIPs: ${A01_EGRESS_IP_PODS} for the network's pods and
+      ${A01_EGRESS_IP_VMS} for its VMs. The same RouteAdvertisements also
+      advertises them (advertisements: EgressIP), as /32s, to the router.
+  - path: stages/30-workloads
+    wait:
+      - vm/${A01_NAME}-vm-01 -n ${A01_NAMESPACE} --for=condition=Ready
+      - vm/${A01_NAME}-vm-02 -n ${A01_NAMESPACE} --for=condition=Ready
+      - pod/${A01_NAME}-pod-01 -n ${A01_NAMESPACE} --for=condition=Ready
+      - pod/${A01_NAME}-pod-02 -n ${A01_NAMESPACE} --for=condition=Ready
+    explain: |
+      Two VMs and two pods on ${A01_NETWORK}. Their only network is the routed
+      one: the router reaches each at its own address (no NAT inbound), and
+      each leaves from its EgressIP outbound.

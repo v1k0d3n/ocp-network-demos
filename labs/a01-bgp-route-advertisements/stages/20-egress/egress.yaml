@@ -1,0 +1,35 @@
+# Two EgressIPs for the network's namespaces: one for pods, one for VMs.
+# KubeVirt labels a VM's pod with kubevirt.io/vm, which is what tells them apart.
+apiVersion: k8s.ovn.org/v1
+kind: EgressIP
+metadata:
+  name: "${A01_NAME}-egress-pods"
+  labels:
+    network: "${A01_NETWORK}"
+spec:
+  egressIPs:
+    - "${A01_EGRESS_IP_PODS}"
+  namespaceSelector:
+    matchLabels:
+      network: "${A01_NETWORK}"
+  podSelector:
+    matchExpressions:
+      - key: kubevirt.io/vm
+        operator: DoesNotExist
+---
+apiVersion: k8s.ovn.org/v1
+kind: EgressIP
+metadata:
+  name: "${A01_NAME}-egress-vms"
+  labels:
+    network: "${A01_NETWORK}"
+spec:
+  egressIPs:
+    - "${A01_EGRESS_IP_VMS}"
+  namespaceSelector:
+    matchLabels:
+      network: "${A01_NETWORK}"
+  podSelector:
+    matchExpressions:
+      - key: kubevirt.io/vm
+        operator: Exists

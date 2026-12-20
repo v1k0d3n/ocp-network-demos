@@ -21,6 +21,8 @@ opens the lab's README: what it builds, what it needs and how to run it.
 | [`c06-l2-private-network`](labs/c06-l2-private-network/) | A private VM segment shared by two namespaces, with no uplink | OpenShift Virtualization | available |
 | [`c33-egress-control`](labs/c33-egress-control/) | A fixed egress source IP per namespace and a destination allowlist | OpenShift Virtualization, an echo host outside the cluster | available |
 | [`c02-localnet-vlan`](labs/c02-localnet-vlan/) | A VM on an existing VLAN (Localnet) | a trunked VLAN, OpenShift Virtualization | available |
+| [`c04-linux-bridge-vlan`](labs/c04-linux-bridge-vlan/) | VMs on an existing VLAN through a Linux bridge, with port isolation | a trunked VLAN on a spare NIC (or an existing Linux bridge), OpenShift Virtualization | available |
+| [`a01-bgp-route-advertisements`](labs/a01-bgp-route-advertisements/) | A routable VM network over BGP, no NAT, with fixed egress addresses | a BGP router that accepts the prefixes | available |
 | [`a02-vrf-lite`](labs/a02-vrf-lite/) | Tenant networks in separate VRFs, with a firewall deciding between them | an [FRR router](docs/fabric-router.md) with a VLAN per tenant | available |
 | [`c30-metallb-bgp`](labs/c30-metallb-bgp/) | LoadBalancer VIPs and a routed VM network over BGP | an [FRR router](docs/fabric-router.md), MetalLB | available |
 | [`a04-evpn-mac-vrf`](labs/a04-evpn-mac-vrf/) | A VM network stretched over EVPN (MAC-VRF) | an [FRR router](docs/fabric-router.md) with EVPN, OpenShift 4.22+ | available |

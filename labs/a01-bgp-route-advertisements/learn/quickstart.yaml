@@ -1,0 +1,109 @@
+# OpenShift console QuickStart for this lab. Applied by `labs deploy` after the
+# last stage and removed by `labs destroy`. Open it from ? (Help) > Quick Starts.
+# Rules: only lab variables may use a dollar sign; commands use no backslashes
+# or double-brace templates; every review question expects Yes.
+apiVersion: console.openshift.io/v1
+kind: ConsoleQuickStart
+metadata:
+  name: lab-a01-bgp-route-advertisements
+spec:
+  displayName: "Networking lab: routable VM networks with BGP, no NAT"
+  durationMinutes: 15
+  tags: [networking, bgp, route-advertisements, egressip, virtualization, ocp-network-demos]
+  description: >-
+    The network ${A01_NETWORK} is advertised over BGP to the upstream router,
+    so its VMs are reachable at their own addresses, and they leave from a
+    fixed EgressIP.
+  prerequisites:
+    - "The a01-bgp-route-advertisements lab is deployed (labs deploy a01-bgp-route-advertisements)."
+  introduction: |-
+    The **a01** lab built a routed VM network:
+
+    - Network **${A01_NETWORK}** (${A01_SUBNET}), a primary Layer3 network, in project **${A01_NAMESPACE}**
+    - A BGP session in the default VRF to the router **${A01_ROUTER_ADDRESS}** (AS ${A01_ROUTER_ASN})
+    - EgressIPs **${A01_EGRESS_IP_PODS}** (pods) and **${A01_EGRESS_IP_VMS}** (VMs)
+
+    You'll see what the cluster advertises, then reach a VM from outside at its
+    own address.
+  tasks:
+    - title: Look at the network
+      description: |-
+        1. Go to **Networking** > **UserDefinedNetworks** and open **${A01_NETWORK}**.
+        2. Or from the CLI:
+
+           ```
+           oc get clusteruserdefinednetwork ${A01_NETWORK} -o yaml
+           ```{{copy}}
+      review:
+        instructions: |-
+          Is **${A01_NETWORK}** a **Layer3** network with role **Primary** on ${A01_SUBNET}?
+        failedTaskHelp: Check that the lab finished deploying with `labs status a01-bgp-route-advertisements`.
+      summary:
+        success: Each node gets a /${A01_HOST_SUBNET} slice of the subnet; that slice is what gets advertised.
+        failed: Try the CLI command above.
+
+    - title: See what gets advertised
+      description: |-
+        1. Look at the RouteAdvertisements for the network:
+
+           ```
+           oc get routeadvertisements ${A01_NETWORK} -o yaml
+           ```{{copy}}
+
+        2. Find **advertisements** and **targetVRF**.
+      review:
+        instructions: |-
+          Does it advertise both **PodNetwork** and **EgressIP**, with no targetVRF (the default VRF)?
+        failedTaskHelp: Run the command above and read the spec section.
+      summary:
+        success: The node's slice of the network and the EgressIPs go to the router in the default VRF.
+        failed: Run the command above.
+
+    - title: Check the BGP session
+      description: |-
+        1. List the BGP sessions of the nodes:
+
+           ```
+           oc get bgpsessionstates -n openshift-frr-k8s -o custom-columns=PEER:.status.peer,STATE:.status.bgpStatus
+           ```{{copy}}
+      review:
+        instructions: |-
+          Is the session to **${A01_ROUTER_ADDRESS}** **Established**?
+        failedTaskHelp: Check the router side accepts AS ${CLUSTER_BGP_ASN} from the nodes.
+      summary:
+        success: The router has learned the network over this session.
+        failed: Check the router's BGP neighbor configuration.
+
+    - title: Find a VM's own address
+      description: |-
+        1. Go to **Virtualization** > **VirtualMachines**, project **${A01_NAMESPACE}**, and open **${A01_NAME}-vm-01**.
+        2. Note its IP address on the **Overview** tab.
+        3. Or from the CLI:
+
+           ```
+           oc get vmi -n ${A01_NAMESPACE}
+           ```{{copy}}
+      review:
+        instructions: |-
+          Is the VM's address inside ${A01_SUBNET}?
+        failedTaskHelp: The VM may still be booting; wait a minute and look again.
+      summary:
+        success: This is the address the outside world uses for the VM. There is no other.
+        failed: Wait for the VM to start.
+
+    - title: Reach the VM from outside
+      description: |-
+        1. From a machine whose route to ${A01_SUBNET} goes through the router, open the VM's address on port 8080, for example:
+
+           ```
+           curl http://VM-ADDRESS:8080/
+           ```{{copy}}
+
+           Replace VM-ADDRESS with the address from the previous task.
+      review:
+        instructions: |-
+          Does the VM answer with its name, **${A01_NAME}-vm-01**?
+        failedTaskHelp: Check that the router accepted the network's prefix and that the client's route goes through it.
+      summary:
+        success: No NAT, no Service, no port forward. The router reaches the VM at its own address.
+        failed: Run the lab's verify with A01_CLIENT_SSH set to test the same path.
