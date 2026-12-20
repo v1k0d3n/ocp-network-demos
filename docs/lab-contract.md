@@ -70,8 +70,8 @@ offer `oc describe` as a no-jq fallback.
 | `requires.operators` | no | CSV name prefixes that must be installed. |
 | `requires.components` | no | Components an admin must install (informational). |
 | `requires.bridge_mappings` | no | OVN bridge-mapping (Localnet) names that must exist on a node; may use `${CLUSTER_*}`. Checked by pre-flight. |
-| `variables[]` | no | `name`, `default`, `description` for each `${PLACEHOLDER}`. |
-| `stages[]` | yes | `path` (kustomize dir), optional `wait` list (`oc wait` arguments), and `explain` (what was just built; may use `${VARIABLES}`). |
+| `variables[]` | no | `name`, `default`, `description` for each `${PLACEHOLDER}`; `optional: true` lets a variable with an empty default stay empty. |
+| `stages[]` | yes | `path` (kustomize dir), optional `wait` list (`oc wait` arguments), `explain` (what was just built; may use `${VARIABLES}`), and optional `when` (see Stages). |
 
 ## Variables
 
@@ -81,6 +81,12 @@ offer `oc describe` as a no-jq fallback.
 - Prefix lab variables with a short lab code (`C21_…`) so profiles can hold
   values for many labs without collisions.
 - Defaults must be documentation-safe (see CONTRIBUTING.md).
+- A variable with an empty default is required: rendering fails until the
+  profile sets it. Add `optional: true` when empty is a meaningful value
+  (usually to skip a stage with `when`, or a variable only verify reads).
+  Rendering still refuses an empty value inside a manifest, so a variable a
+  manifest uses needs a non-empty default instead, such as `none` (a01's
+  `A01_ECHO_URL`).
 - A placeholder that is the whole value (`vlan: ${C02_VLAN_ID}`) is
   type-inferred, so numbers and booleans render correctly. Placeholders inside
   longer strings stay strings.
@@ -102,6 +108,18 @@ interfaces set to `absent`, so its interfaces are removed from the nodes
 (deleting the policy alone would leave them configured). `deploy` first runs `plan`, and refuses if any rendered object
 already exists unlabeled or labeled for another lab, so pick object names that
 won't collide (prefix namespaces `lab-<code>-`, e.g. `lab-c21-`).
+
+### Optional stages
+
+A stage with `when: "${VAR}"` is used only when that expands to a non-empty
+value, so a lab can offer a choice such as "create the node bridge, or use one
+that already exists" (c04-linux-bridge-vlan: `when: "${C04_NIC}"`, with
+`C04_NIC` declared `optional: true`). A skipped stage is skipped everywhere:
+`render`, `plan`, `deploy` (which says so), `status` and `destroy`. So
+`destroy` never touches objects the lab didn't render in the current profile;
+destroy the lab before changing the variable that decides the stage. Stages
+after a skipped one must not depend on it being applied, except through objects
+that exist either way (the bridge, in c04).
 
 ## Labels (added by the framework)
 

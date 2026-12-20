@@ -19,7 +19,9 @@ export_lab_defaults() {
     name="$(yq -r ".variables[$i].name" "$dir/lab.yml")"
     def="$(yq -r ".variables[$i].default // \"\"" "$dir/lab.yml")"
     if [ -z "${!name:-}" ]; then
-      [ -n "$def" ] || die "lab $id: variable $name has no value (set it in $(env_file))"
+      # `optional: true` variables may stay empty (e.g. to skip a stage with `when:`).
+      [ -n "$def" ] || [ "$(yq -r ".variables[$i].optional // false" "$dir/lab.yml")" = true ] \
+        || die "lab $id: variable $name has no value (set it in $(env_file))"
       export "$name=$def"
     fi
     i=$((i + 1))
@@ -32,9 +34,25 @@ declared_vars() { yq -r '.variables // [] | .[].name' "$(lab_dir "$1")/lab.yml";
 OND_QUICKSTART="learn/quickstart.yaml"
 has_quickstart() { [ -f "$(lab_dir "$1")/$OND_QUICKSTART" ]; }
 
-# stage_paths <id>: kustomize stages in order, then the QuickStart if the lab has one
+# stage_enabled <id> <index>: a stage with `when: "${VAR}"` is used only when
+# that expands to a non-empty value; stages without `when` always are. A
+# skipped stage is skipped everywhere: render, plan, deploy, status and destroy.
+stage_enabled() {
+  local cond
+  cond="$(yq -r ".stages[$2].when // \"-\"" "$(lab_dir "$1")/lab.yml")"
+  [ "$cond" = "-" ] && return 0
+  cond="$(C="$cond" yq -n -r 'strenv(C) | envsubst(nu)')"
+  [ -n "$cond" ]
+}
+
+# stage_paths <id>: enabled kustomize stages in order, then the QuickStart if the lab has one
 stage_paths() {
-  yq -r '.stages[].path' "$(lab_dir "$1")/lab.yml"
+  local n i=0
+  n="$(yq -r '.stages | length' "$(lab_dir "$1")/lab.yml")"
+  while [ "$i" -lt "$n" ]; do
+    if stage_enabled "$1" "$i"; then yq -r ".stages[$i].path" "$(lab_dir "$1")/lab.yml"; fi
+    i=$((i + 1))
+  done
   if has_quickstart "$1"; then echo "$OND_QUICKSTART"; fi
 }
 

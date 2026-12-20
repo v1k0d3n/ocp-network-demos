@@ -26,8 +26,9 @@ Variable naming:
   (`*_CLIENT_SSH`) are documented in that script's header.
 - `FABRIC_ROUTER_*` are used by `router/base.sh`, which prepares an FRR host as
   the fabric router (see [docs/fabric-router.md](../docs/fabric-router.md)).
-- Variables with no default must be set; `example.env` gives each one a
-  documentation value, so every lab renders with it.
+- Variables with no default must be set, unless the lab marks them
+  `optional: true`; `example.env` gives each required one a documentation
+  value, so every lab renders with it.
 
 > Never put credentials in a profile. Cluster access comes from your kubeconfig
 > or from a scoped token file (`OND_API` + `OND_TOKEN_FILE`) kept outside the repo.
