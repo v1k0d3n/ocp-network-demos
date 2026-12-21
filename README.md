@@ -142,3 +142,7 @@ docs/               roadmap (patterns), architecture, lab contract, decisions
 hack/               repository checks
 Containerfile       lab-runner image
 ```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
