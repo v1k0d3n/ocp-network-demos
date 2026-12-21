@@ -1,0 +1,72 @@
+# Guided walkthrough: run with `labs learn a01-bgp-route-advertisements` after deploying.
+title: "A routable VM network: in at its own address, out from a known one"
+intro: |
+  The network ${A01_NETWORK} (${A01_SUBNET}) is advertised over BGP to the
+  router at ${A01_ROUTER_ADDRESS}. Follow a packet in from outside, then
+  out. Predict first, then press Enter.
+steps:
+  - title: "The network and its workloads"
+    run: |
+      oc get clusteruserdefinednetwork ${A01_NETWORK} -o json \
+        | yq -p json -r '"network " + .metadata.name + ": " + .spec.network.topology + " " + .spec.network.layer3.role + ", " + .spec.network.layer3.subnets[0].cidr + ", one /" + (.spec.network.layer3.subnets[0].hostSubnet | tostring) + " per node"'
+      oc get vmi -n ${A01_NAMESPACE} -o custom-columns=VM:.metadata.name,ADDRESS:.status.interfaces[0].ipAddress,NODE:.status.nodeName
+    notice: |
+      A Layer3 network gives each node its own slice of ${A01_SUBNET}, and
+      every VM and pod gets an address from its node's slice. The VMs have
+      no other network: this is their only address.
+
+  - title: "What the node tells the router"
+    predict: "The router needs a route to these addresses. What exactly does the node advertise: the whole subnet, each VM, or something else?"
+    run: |
+      pod=$(oc get pods -n openshift-frr-k8s -l app=frr-k8s -o name | head -1)
+      oc exec -n openshift-frr-k8s $pod -c frr -- vtysh -c "show bgp ipv4 unicast neighbors ${A01_ROUTER_ADDRESS} advertised-routes" \
+        | grep -E "Network|${A01_SUBNET%.*}\.|${A01_EGRESS_IP_PODS}/|${A01_EGRESS_IP_VMS}/"
+    notice: |
+      The node's slice (a /${A01_HOST_SUBNET}), not each VM: on more nodes,
+      each would advertise its own slice, and the router would reach a VM
+      through the node it runs on. The two /32s are the EgressIPs, advertised
+      by the same RouteAdvertisements (advertisements: PodNetwork, EgressIP).
+      Other lines may belong to other networks or MetalLB on the same session.
+
+  - title: "One session, several users"
+    run: |
+      oc get bgpsessionstates -n openshift-frr-k8s \
+        -o custom-columns=VRF:.status.vrf,PEER:.status.peer,STATE:.status.bgpStatus \
+        | grep -E "VRF|${A01_ROUTER_ADDRESS}"
+      echo "FRRConfigurations peering with ${A01_ROUTER_ADDRESS}:"
+      oc get frrconfiguration -n openshift-frr-k8s -o json \
+        | yq -p json -r '.items[] | select([.spec.bgp.routers[].neighbors[]?.address] | any_c(. == strenv(A01_ROUTER_ADDRESS))) | "  " + .metadata.name'
+    notice: |
+      No VRF: the default VRF. Every FRRConfiguration that names this router
+      (this lab's, any from MetalLB or other labs, and the ovnk-generated ones
+      that OVN-Kubernetes writes for each RouteAdvertisements) is merged by
+      FRR-K8s into one BGP session per node.
+
+  - title: "In from outside, straight to the VM"
+    predict: "From this machine, beyond the router, can you open the VM's own address? Will the VM see your address or the node's?"
+    run: |
+      ip=$(oc get vmi ${A01_NAME}-vm-01 -n ${A01_NAMESPACE} -o jsonpath='{.status.interfaces[0].ipAddress}')
+      echo "this machine -> http://$ip:8080/"
+      curl -s -m 5 "http://$ip:8080/" || echo "no answer: this machine's route to ${A01_SUBNET} may not go through ${A01_ROUTER_ADDRESS}"
+    notice: |
+      The VM answers at its own address: the router learned the slice over
+      BGP and forwards to the node, which delivers to the VM. No NAT, no
+      Service, no port forward.
+
+  - title: "Out from a known address"
+    predict: "When a pod or VM on this network opens a connection to the outside, which source address does the far end see?"
+    run: |
+      if [ "${A01_ECHO_URL}" = none ]; then
+        echo "A01_ECHO_URL is none, so there is no outside server to ask"
+      else
+        ip=$(oc get vmi ${A01_NAME}-vm-01 -n ${A01_NAMESPACE} -o jsonpath='{.status.interfaces[0].ipAddress}')
+        echo -n "${A01_NAME}-pod-01 seen as: "; oc exec -n ${A01_NAMESPACE} ${A01_NAME}-pod-01 -- curl -s -m 5 "${A01_ECHO_URL}"
+        echo -n "${A01_NAME}-vm-01  seen as: "; oc exec -n ${A01_NAMESPACE} ${A01_NAME}-pod-01 -- curl -s -m 5 "http://$ip:8080/egress-source"
+      fi
+      oc get egressip ${A01_NAME}-egress-pods ${A01_NAME}-egress-vms -o custom-columns=EGRESSIP:.metadata.name,ADDRESS:.spec.egressIPs[0],NODE:.status.items[0].node
+    notice: |
+      Each leaves from its EgressIP: ${A01_EGRESS_IP_PODS} for pods,
+      ${A01_EGRESS_IP_VMS} for VMs (the EgressIPs select by the kubevirt.io/vm
+      label). Inbound goes to the workload's own address; outbound leaves
+      from a fixed one that a firewall rule can name. Both are routed, and
+      the router learned both over the same BGP session.

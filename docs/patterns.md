@@ -52,7 +52,7 @@ a pattern name jumps to its details below.
 |---|---|---|---|---|---|
 | S1 | [`c02-localnet-vlan`](../labs/c02-localnet-vlan/) | [VLAN-backed VM network on the shared uplink](#c02-localnet-vlan-vlan-backed-vm-network-on-the-shared-uplink) | **available** | sno | none |
 | S1 | `c03-localnet-dedicated-uplink` | [VLAN-backed VM network on a dedicated NIC or bond](#c03-localnet-dedicated-uplink-vlan-backed-vm-network-on-a-dedicated-nic-or-bond) | planned | hardware | none |
-| S1 | `c04-linux-bridge-vlan` | [Classic Linux bridge VM network, compared with Localnet](#c04-linux-bridge-vlan-classic-linux-bridge-vm-network) | planned | hardware | none |
+| S1 | [`c04-linux-bridge-vlan`](../labs/c04-linux-bridge-vlan/) | [Classic Linux bridge VM network, compared with Localnet](#c04-linux-bridge-vlan-classic-linux-bridge-vm-network) | **available** | hardware | none |
 | S1 | [`c06-l2-private-network`](../labs/c06-l2-private-network/) | [Private VM network with no uplink](#c06-l2-private-network-private-vm-network-with-no-uplink) | **available** | sno | none |
 | S1 | `c08-nmstate-safe-rollback` | [Host networking as code, with automatic rollback](#c08-nmstate-safe-rollback-host-networking-as-code-with-automatic-rollback) | planned | sno | none |
 | S2 | `c13-static-ip-and-mac` | [Static IPs and managed MAC addresses for VMs](#c13-static-ip-and-mac-static-ips-and-managed-mac-addresses) | planned | sno | none |
@@ -67,7 +67,7 @@ a pattern name jumps to its details below.
 | S4 | [`c33-egress-control`](../labs/c33-egress-control/) | [Fixed egress source IP and destination allowlist](#c33-egress-control-fixed-egress-source-ip-and-destination-allowlist) | **available** | sno | none |
 | S4 | `c31-vm-dns-names` | [DNS names for VMs](#c31-vm-dns-names-dns-names-for-vms) | idea | sno | none |
 | S5 | `c40-troubleshooting` | [Flow visibility and path tracing](#c40-troubleshooting-flow-visibility-and-path-tracing) | planned | sno | none |
-| S6 | `a01-bgp-route-advertisements` | [Routable VM networks with BGP, no NAT](#a01-bgp-route-advertisements-routable-vm-networks-with-bgp) | planned | sno | router |
+| S6 | [`a01-bgp-route-advertisements`](../labs/a01-bgp-route-advertisements/) | [Routable VM networks with BGP, no NAT](#a01-bgp-route-advertisements-routable-vm-networks-with-bgp) | **available** | sno | router |
 | S6 | [`a02-vrf-lite`](../labs/a02-vrf-lite/) | [Tenant networks in separate VRFs](#a02-vrf-lite-tenant-networks-in-separate-vrfs) | **available** | sno | router |
 | S6 | [`c30-metallb-bgp`](../labs/c30-metallb-bgp/) | [Routed load-balancer VIPs with BGP](#c30-metallb-bgp-routed-load-balancer-vips-with-bgp) | **available** | sno | router |
 | S7 | [`a03-evpn-ip-vrf`](../labs/a03-evpn-ip-vrf/) | [Join an EVPN fabric (routed, IP-VRF)](#a03-evpn-ip-vrf-join-an-evpn-fabric-routed-ip-vrf) | **available** | sno | evpn |
@@ -133,16 +133,16 @@ labs.
 
 ### c04-linux-bridge-vlan: Classic Linux bridge VM network
 
-- **Status:** planned
+- **Status:** available ([lab](../labs/c04-linux-bridge-vlan/README.md); deploy, verify 19/19, destroy and redeploy, 2026-12-20, on an existing Linux bridge on a trunked NIC with `C04_NIC` empty; the bridge-creating stage is rendered but not yet run on a cluster)
 - **Persona:** administrator
 - **Hypervisor equivalent:** a standard (per-host) virtual switch with a VLAN
 - **Catalog:** C-04, C-25
 - **Builds:**
-  1. An NNCP Linux bridge on a given NIC
-  2. A `NetworkAttachmentDefinition` (`cnv-bridge`) with a VLAN, and two VMs
-- **Shows:** the same result as c02 with a different data path. The README compares when to choose a Linux bridge and when to choose Localnet, and turns on `portIsolation` to show private-VLAN-like isolation.
-- **Needs:** a spare NIC; `kubernetes-nmstate`; OpenShift Virtualization
-- **Variables:** `C04_NODE_SELECTOR`, `C04_NIC` (required), `C04_BRIDGE` (`br-lab`), `C04_VLAN_ID` (`102`), `C04_VM_SUBNET` (`192.0.2.0/24`)
+  1. An NNCP Linux bridge on a given NIC, only when `C04_NIC` is set (the stage has `when: "${C04_NIC}"`). With `C04_NIC` empty the lab uses an existing Linux bridge and creates, and destroys, no NNCP
+  2. Two `NetworkAttachmentDefinition`s (`cnv-bridge`) on that bridge with the same VLAN, one with `portIsolation: true`; two VMs on the isolated one and a test pod on the other, all with static addresses
+- **Shows:** the same result as c02 with a different data path. The README compares when to choose a Linux bridge and when to choose Localnet. With `portIsolation` the two VMs can't reach each other, while both still reach the gateway and the test pod: private-VLAN-like isolation.
+- **Needs:** a spare trunked NIC, or an existing Linux bridge on one; `kubernetes-nmstate`; OpenShift Virtualization
+- **Variables:** `C04_NIC` (empty: use the existing bridge), `C04_BRIDGE` (`br-lab`), `C04_VLAN_ID` (`102`), `C04_PREFIX` (`24`), `C04_VM1_IP`/`C04_VM2_IP`/`C04_CLIENT_IP` (`192.0.2.10`-`.12`), `C04_GATEWAY_IP` (required), `C04_VM_PASSWORD` (required); object names `C04_NETWORK`, `C04_NAMESPACE`, `C04_VM1_NAME`/`C04_VM2_NAME` (defaults `lab-c04-...`)
 
 ### c06-l2-private-network: Private VM network with no uplink
 
@@ -305,25 +305,22 @@ labs.
 
 ### a01-bgp-route-advertisements: Routable VM networks with BGP
 
-- **Status:** planned (the mechanism is shown inside `c30-metallb-bgp` and `a03-evpn-ip-vrf`; no standalone lab yet)
+- **Status:** available ([lab](../labs/a01-bgp-route-advertisements/README.md); `labs verify` 16/16 on the reference cluster, 2026-12-20, including inbound from a LAN client through the upstream router and each workload's outbound source address)
 - **Persona:** network administrator
-- **Hypervisor equivalent:** an SDN edge router advertising tenant segments into the data center
+- **Hypervisor equivalent:** an SDN edge router advertising tenant segments into the data center, with SNAT to a fixed address for outbound traffic
 - **Catalog:** A-01, A-06
-- **Builds:** a `ClusterUserDefinedNetwork` (Layer3 or Layer2), a `RouteAdvertisements` resource that selects it by label, and a VM or pod on it
-- **Shows:** the external router learns the network's prefix and reaches the workload's own address directly; no NAT on the path.
-- **Needs:** `components/frr-route-advertisements` and `components/fabric-router` (or a real router you control)
-- **Variables:**
-
-  | Variable | Default | Meaning |
-  |---|---|---|
-  | `CLUSTER_BGP_ASN` / `CLUSTER_ROUTER_BGP_ASN` | profile | Cluster and router ASNs (shared) |
-  | `A01_NETWORK_SUBNET` | `198.51.100.0/24` | Subnet to advertise |
-  | `A01_ADVERTISE_LABEL` | `ocp-network-demos/advertise=a01` | Label the RouteAdvertisements selects |
-  | `A01_ROUTER_ADDRESS` | required | BGP peer address of the router |
+- **Builds:**
+  1. A namespace, a primary Layer3 `ClusterUserDefinedNetwork`, an `FRRConfiguration` (neighbor = the router, default VRF) and a `RouteAdvertisements` (`PodNetwork` and `EgressIP`, no `targetVRF`)
+  2. Two `EgressIP`s: one for the network's pods, one for its VMs
+  3. Two VMs (each serves its name on port 8080) and two test pods
+- **Shows:** the router learns each node's slice of the network and reaches a VM at its own address, with no NAT; outbound, pods and VMs leave from their EgressIPs, which are advertised as /32s on the same session.
+- **Needs:** sno, fabric router; OpenShift Virtualization; `components/frr-route-advertisements`; a router that peers in its default VRF and accepts the prefixes; two free addresses on the nodes' network; optionally an echo server beyond the router (`labs/c33-egress-control/router/echo-server.sh`).
+- **Variables:** `A01_NETWORK`, `A01_NAMESPACE`, `A01_NAME`, `A01_SUBNET` (`198.51.100.0/24`), `A01_HOST_SUBNET` (`26`), `A01_ROUTER_ADDRESS` / `A01_ROUTER_ASN` (required), `A01_EGRESS_IP_PODS` / `A01_EGRESS_IP_VMS` (required), `A01_VM_PASSWORD` (required), optional `A01_CLIENT_SSH` and `A01_ECHO_URL`; see the lab README.
+- **Notes:** a Layer3 network gives a VM a new address when it restarts; use a Layer2 network with persistent IPs (a02) when addresses must stay.
 
 ### a02-vrf-lite: Tenant networks in separate VRFs
 
-- **Status:** available ([lab](../labs/a02-vrf-lite/README.md); verified 2026-12-19 on the reference cluster with a firewall between the tenants: one direction open, the other blocked)
+- **Status:** available ([lab](../labs/a02-vrf-lite/README.md); `labs verify` 20/20 on the reference cluster, 2026-12-19, with a firewall between the tenants: one direction open, the other blocked)
 - **Persona:** network administrator, with the platform administrator
 - **Hypervisor equivalent:** tenant VRF gateways at the edge of an SDN overlay, with a firewall between tenants
 - **Catalog:** A-02, A-07

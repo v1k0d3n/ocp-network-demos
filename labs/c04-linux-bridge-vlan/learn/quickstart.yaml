@@ -1,0 +1,116 @@
+# OpenShift console QuickStart for this lab. Applied by `labs deploy` after the
+# last stage and removed by `labs destroy`. Open it from ? (Help) > Quick Starts.
+# Rules: only lab variables may use a dollar sign; commands use no backslashes
+# or double-brace templates; every review question expects Yes.
+apiVersion: console.openshift.io/v1
+kind: ConsoleQuickStart
+metadata:
+  name: lab-c04-linux-bridge-vlan
+spec:
+  displayName: "Networking lab: VMs on a VLAN through a Linux bridge, with port isolation"
+  durationMinutes: 10
+  tags: [networking, linux-bridge, vlan, virtualization, ocp-network-demos]
+  description: >-
+    Put two VMs on VLAN ${C04_VLAN_ID} through the node's Linux bridge, then see
+    port isolation keep them apart while both still reach the gateway.
+  prerequisites:
+    - "The c04-linux-bridge-vlan lab is deployed (labs deploy c04-linux-bridge-vlan)."
+  introduction: |-
+    The **c04** lab attached workloads in project **${C04_NAMESPACE}** to VLAN
+    **${C04_VLAN_ID}** through the Linux bridge **${C04_BRIDGE}** on the node:
+    VMs **${C04_VM1_NAME}** (**${C04_VM1_IP}**) and **${C04_VM2_NAME}**
+    (**${C04_VM2_IP}**) on the isolated network **${C04_NETWORK}-isolated**,
+    and a test pod at **${C04_CLIENT_IP}** on the shared network
+    **${C04_NETWORK}**.
+
+    In the next few tasks you'll see how the VLAN is defined, reach the VMs,
+    and watch port isolation work.
+  tasks:
+    - title: Look at the two VLAN networks
+      description: |-
+        1. Go to **Networking** > **NetworkAttachmentDefinitions** and select
+           project **${C04_NAMESPACE}**. Open **${C04_NETWORK}**, then
+           **${C04_NETWORK}-isolated**. If you prefer the CLI:
+
+           ```
+           oc get network-attachment-definitions -n ${C04_NAMESPACE} -o yaml
+           ```{{copy}}
+
+        2. Compare the two **config** fields: the type, bridge and VLAN are
+           the same.
+      review:
+        instructions: |-
+          Are both of type **cnv-bridge** on bridge **${C04_BRIDGE}** with VLAN
+          **${C04_VLAN_ID}**, and does only **${C04_NETWORK}-isolated** set
+          **portIsolation** to true?
+        failedTaskHelp: Check that the lab finished deploying with `labs status c04-linux-bridge-vlan`.
+      summary:
+        success: The VLAN is defined per namespace, on a bridge the node already has. One flag adds isolation.
+        failed: Try the CLI command above.
+
+    - title: See how the VMs connect
+      description: |-
+        1. Go to **Virtualization** > **VirtualMachines**, select project
+           **${C04_NAMESPACE}**, and open **${C04_VM1_NAME}**.
+        2. On the **Configuration** tab, open **Network**.
+      review:
+        instructions: |-
+          Does the VM have two network interfaces: **default** on the pod
+          network and **vlan** on **${C04_NETWORK}-isolated**?
+        failedTaskHelp: If the VM isn't listed, check the project selector at the top of the page.
+      summary:
+        success: A management NIC on the cluster network, and a data NIC on the VLAN.
+        failed: The network list is on the VM's Configuration tab.
+
+    - title: Reach the VMs and the gateway
+      description: |-
+        From the test pod, call the web server each VM runs on its VLAN
+        address:
+
+        ```
+        oc exec -n ${C04_NAMESPACE} client -- curl -s --max-time 5 http://${C04_VM1_IP}:8080/
+        ```{{copy}}
+
+        ```
+        oc exec -n ${C04_NAMESPACE} client -- curl -s --max-time 5 http://${C04_VM2_IP}:8080/
+        ```{{copy}}
+
+        Each VM's **/ping/** page pings an address from inside the VM. Ask
+        ${C04_VM1_NAME} to ping the gateway, **${C04_GATEWAY_IP}**:
+
+        ```
+        oc exec -n ${C04_NAMESPACE} client -- curl -s --max-time 10 http://${C04_VM1_IP}:8080/ping/${C04_GATEWAY_IP}
+        ```{{copy}}
+      review:
+        instructions: |-
+          Did the first two commands print the VMs' names, and the last one
+          **reachable**?
+        failedTaskHelp: The VMs can take a minute or two to boot. Wait, then try again, or run `labs verify c04-linux-bridge-vlan`.
+      summary:
+        success: |-
+          The pod's port isn't isolated, so it reaches both VMs, and the
+          gateway sits behind the uplink, which isn't isolated either.
+        failed: Run labs verify to see which check fails.
+
+    - title: Watch port isolation
+      description: |-
+        Now ask ${C04_VM1_NAME} to ping ${C04_VM2_NAME}, on the same bridge,
+        VLAN and subnet:
+
+        ```
+        oc exec -n ${C04_NAMESPACE} client -- curl -s --max-time 10 http://${C04_VM1_IP}:8080/ping/${C04_VM2_IP}
+        ```{{copy}}
+      review:
+        instructions: Did the command print **unreachable**?
+        failedTaskHelp: If it printed nothing, the VM's web server isn't up yet. If it printed reachable, check that the VMs use the network ending in -isolated.
+      summary:
+        success: |-
+          The Linux bridge never forwards between two isolated ports: a
+          private VLAN's isolated ports, without touching the switch.
+        failed: Run labs verify to compare with the expected results.
+  conclusion: |-
+    You put two VMs on VLAN **${C04_VLAN_ID}** through a Linux bridge, and kept
+    them apart with one flag while both still reach the gateway.
+
+    For a terminal version with predictions, run `labs learn c04-linux-bridge-vlan`.
+    Remove the lab with `labs destroy c04-linux-bridge-vlan`.

@@ -1,0 +1,176 @@
+# Two VMs and two test pods, all on the routed network only.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${A01_NAME}-vm-01"
+  namespace: "${A01_NAMESPACE}"
+  labels:
+    tenant: "${A01_NAME}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/vm: "${A01_NAME}-vm-01"
+        tenant: "${A01_NAME}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          # One NIC, bridged onto the routed primary network: the VM's
+          # only network is the routed one.
+          interfaces:
+            - name: default
+              bridge: {}
+          rng: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${A01_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            # The password comes from your profile, never from this file.
+            userData: |
+              #cloud-config
+              hostname: ${A01_NAME}-vm-01
+              user: fedora
+              password: "${A01_VM_PASSWORD}"
+              chpasswd: { expire: False }
+              ssh_pwauth: True
+              package_update: false
+              # A small web server on port 8080: / names the VM, /egress-source
+              # is the address an outside echo server (A01_ECHO_URL) saw it
+              # come from, refreshed every 30 seconds (not run when it is none).
+              runcmd:
+                - mkdir -p /var/lib/a01-web
+                - echo ${A01_NAME}-vm-01 > /var/lib/a01-web/index.html
+                - systemd-run --unit a01-web --working-directory /var/lib/a01-web python3 -m http.server 8080
+                - systemd-run --unit a01-egress sh -c 'while [ "${A01_ECHO_URL}" != none ]; do curl -s -m 5 -o /var/lib/a01-web/egress-source.new "${A01_ECHO_URL}" && mv /var/lib/a01-web/egress-source.new /var/lib/a01-web/egress-source; sleep 30; done'
+                - dnf install -y iproute iputils bind-utils traceroute 2>/dev/null || true
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: "${A01_NAME}-vm-02"
+  namespace: "${A01_NAMESPACE}"
+  labels:
+    tenant: "${A01_NAME}"
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/vm: "${A01_NAME}-vm-02"
+        tenant: "${A01_NAME}"
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        memory:
+          guest: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+          # One NIC, bridged onto the routed primary network: the VM's
+          # only network is the routed one.
+          interfaces:
+            - name: default
+              bridge: {}
+          rng: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "${A01_VM_IMAGE}"
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            # The password comes from your profile, never from this file.
+            userData: |
+              #cloud-config
+              hostname: ${A01_NAME}-vm-02
+              user: fedora
+              password: "${A01_VM_PASSWORD}"
+              chpasswd: { expire: False }
+              ssh_pwauth: True
+              package_update: false
+              # A small web server on port 8080: / names the VM, /egress-source
+              # is the address an outside echo server (A01_ECHO_URL) saw it
+              # come from, refreshed every 30 seconds (not run when it is none).
+              runcmd:
+                - mkdir -p /var/lib/a01-web
+                - echo ${A01_NAME}-vm-02 > /var/lib/a01-web/index.html
+                - systemd-run --unit a01-web --working-directory /var/lib/a01-web python3 -m http.server 8080
+                - systemd-run --unit a01-egress sh -c 'while [ "${A01_ECHO_URL}" != none ]; do curl -s -m 5 -o /var/lib/a01-web/egress-source.new "${A01_ECHO_URL}" && mv /var/lib/a01-web/egress-source.new /var/lib/a01-web/egress-source; sleep 30; done'
+                - dnf install -y iproute iputils bind-utils traceroute 2>/dev/null || true
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "${A01_NAME}-pod-01"
+  namespace: "${A01_NAMESPACE}"
+  labels:
+    app: "${A01_NAME}-pod"
+    tenant: "${A01_NAME}"
+spec:
+  containers:
+    - name: tools
+      image: "${A01_TEST_IMAGE}"
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          microdnf install -y iproute iputils bind-utils traceroute curl 2>/dev/null || true
+          echo "ready; sleeping forever"
+          sleep infinity
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "${A01_NAME}-pod-02"
+  namespace: "${A01_NAMESPACE}"
+  labels:
+    app: "${A01_NAME}-pod"
+    tenant: "${A01_NAME}"
+spec:
+  containers:
+    - name: tools
+      image: "${A01_TEST_IMAGE}"
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          microdnf install -y iproute iputils bind-utils traceroute curl 2>/dev/null || true
+          echo "ready; sleeping forever"
+          sleep infinity
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

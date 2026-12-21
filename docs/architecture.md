@@ -18,7 +18,8 @@ labs deploy <id>
   -> load profile (envs/local.env or OND_ENV)
   -> log in (kubeconfig, in-cluster ServiceAccount, or OND_API + OND_TOKEN_FILE)
   -> pre-flight (OCP version, node count, operators) from lab.yml
-  -> for each stage: kustomize build -> substitute ${VARS} -> add labels
+  -> for each stage (skipping any whose `when:` is empty):
+                     kustomize build -> substitute ${VARS} -> add labels
                      -> server-side apply -> oc wait ...
   -> record run in lab-system/run-<id>
 ```

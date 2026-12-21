@@ -1,0 +1,79 @@
+# The green network: a primary Layer3 ClusterUserDefinedNetwork, advertised in
+# the default VRF (no targetVRF) to the upstream router. Every object carries
+# the label network=<network name>: the network selects its namespace by it,
+# and the RouteAdvertisements selects the network and the FRRConfiguration.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "${A01_NAMESPACE}"
+  labels:
+    network: "${A01_NETWORK}"
+    # Primary-network namespaces must carry this label from creation.
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: "${A01_NETWORK}"
+  labels:
+    network: "${A01_NETWORK}"
+spec:
+  namespaceSelector:
+    matchLabels:
+      network: "${A01_NETWORK}"
+  network:
+    topology: Layer3
+    layer3:
+      role: Primary
+      subnets:
+        - cidr: "${A01_SUBNET}"
+          hostSubnet: ${A01_HOST_SUBNET}
+---
+# The BGP session the network is advertised on. If another FRRConfiguration
+# (MetalLB, another lab) already peers with the same router, FRR-K8s merges
+# them into one session, so the ASNs must match.
+apiVersion: frrk8s.metallb.io/v1beta1
+kind: FRRConfiguration
+metadata:
+  name: "${A01_NETWORK}"
+  namespace: openshift-frr-k8s
+  labels:
+    network: "${A01_NETWORK}"
+spec:
+  nodeSelector: {}
+  bgp:
+    routers:
+      - asn: ${CLUSTER_BGP_ASN}
+        neighbors:
+          - address: "${A01_ROUTER_ADDRESS}"
+            asn: ${A01_ROUTER_ASN}
+            disableMP: true
+            toAdvertise:
+              allowed:
+                mode: all
+            toReceive:
+              allowed:
+                mode: all
+---
+# What to advertise: the network's node slices (PodNetwork) and the EgressIPs
+# of its namespaces (EgressIP). No targetVRF: the default VRF.
+apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: "${A01_NETWORK}"
+  labels:
+    network: "${A01_NETWORK}"
+spec:
+  advertisements:
+    - PodNetwork
+    - EgressIP
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      network: "${A01_NETWORK}"
+  networkSelectors:
+    - networkSelectionType: ClusterUserDefinedNetworks
+      clusterUserDefinedNetworkSelector:
+        networkSelector:
+          matchLabels:
+            network: "${A01_NETWORK}"

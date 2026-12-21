@@ -68,7 +68,7 @@ cmd_info() {
   printf '\n  Will create:\n'
   render_lab "$id" | yq -r 'select(.kind != null) | "    " + .kind + "  " + ((.metadata.namespace // "") + "/" | sub("^/$"; "")) + .metadata.name' | sed 's#  /#  #'
   printf '\n  Stages:\n'
-  yq -r '.stages[] | "    " + .path + ((.explain // "") | select(. != "") | "  - " + (sub("\n"; " ") | split(". ") | .[0] | sub("\.?\s*$"; "."))) // ""' "$dir/lab.yml" 2>/dev/null \
+  yq -r '.stages[] | "    " + .path + (((.when // "") | select(. != "") | " [only when " + . + " is set]") // "") + ((.explain // "") | select(. != "") | "  - " + (sub("\n"; " ") | split(". ") | .[0] | sub("\.?\s*$"; "."))) // ""' "$dir/lab.yml" 2>/dev/null \
     || yq -r '.stages[] | "    " + .path' "$dir/lab.yml"
   printf '\n  README: %s\n' "labs/$id/README.md"
   [ ! -f "$dir/learn/walkthrough.yml" ] || printf '  Learn:  labs learn %s  (after deploy)\n' "$id"
@@ -189,6 +189,10 @@ cmd_deploy() {
   n="$(yq -r '.stages | length' "$(lab_dir "$id")/lab.yml")"; i=0
   while [ "$i" -lt "$n" ]; do
     path="$(yq -r ".stages[$i].path" "$(lab_dir "$id")/lab.yml")"
+    if ! stage_enabled "$id" "$i"; then
+      info "stage $((i + 1))/$n: $path skipped (when: $(yq -r ".stages[$i].when" "$(lab_dir "$id")/lab.yml") is empty)"
+      i=$((i + 1)); continue
+    fi
     info "stage $((i + 1))/$n: $path"
     render_stage "$id" "$path" | oc apply --server-side --field-manager="$OND_FIELD_MANAGER" -f -
     run_waits "$id" "$i"

@@ -1,0 +1,106 @@
+id: c04-linux-bridge-vlan
+title: "VLAN-backed VM network on a Linux bridge, with port isolation"
+summary: >-
+  An administrator needs VMs on an existing VLAN, the classic way: a Linux
+  bridge on the node and a bridge NetworkAttachmentDefinition with a VLAN ID.
+  This lab gets the same result as c02 (Localnet) through a different data
+  path, and turns on portIsolation so two VMs on the VLAN can't reach each
+  other while both still reach the gateway, like ports on a private VLAN.
+bucket: common
+catalog: [C-04, C-25]
+topology: hardware
+fabric: none
+requires:
+  min_ocp: "4.19"
+  min_nodes: 1
+  operators: [kubevirt-hyperconverged]
+  components: [kubernetes-nmstate]
+variables:
+  - name: C04_NIC
+    default: ""
+    optional: true
+    description: >-
+      Spare node NIC, trunked by the switch, for the lab's own Linux bridge
+      (stage 10-bridge). Leave empty to use an existing Linux bridge named
+      C04_BRIDGE instead; the lab then creates no NodeNetworkConfigurationPolicy
+  - name: C04_BRIDGE
+    default: br-lab
+    description: Linux bridge the VLAN network attaches to (created on C04_NIC, or an existing bridge when C04_NIC is empty)
+  - name: C04_NETWORK
+    default: lab-c04-vlan
+    description: Name of the shared NetworkAttachmentDefinition (the isolated one is <name>-isolated) and the namespace's "network" label
+  - name: C04_NAMESPACE
+    default: lab-c04-vlan
+    description: Namespace for the VMs and the test pod (must start with lab- when running with the scoped lab-runner token)
+  - name: C04_VM1_NAME
+    default: lab-c04-vm-01
+    description: Name of the first VM (on the isolated network)
+  - name: C04_VM2_NAME
+    default: lab-c04-vm-02
+    description: Name of the second VM (on the isolated network)
+  - name: C04_VLAN_ID
+    default: 102
+    description: VLAN ID carried on the trunk behind the bridge
+  - name: C04_PREFIX
+    default: 24
+    description: Prefix length of the VLAN's subnet
+  - name: C04_VM1_IP
+    default: 192.0.2.10
+    description: Static address for the first VM on the VLAN (must be free)
+  - name: C04_VM2_IP
+    default: 192.0.2.11
+    description: Static address for the second VM on the VLAN (must be free)
+  - name: C04_CLIENT_IP
+    default: 192.0.2.12
+    description: Static address for the test pod on the VLAN (must be free)
+  - name: C04_GATEWAY_IP
+    default: ""
+    description: An address on the VLAN that answers ping, usually its router (required; no safe default)
+  - name: C04_VM1_MAC
+    default: "02:00:00:00:04:0a"
+    description: MAC for the first VM's VLAN interface (locally administered; must be unique on the VLAN)
+  - name: C04_VM2_MAC
+    default: "02:00:00:00:04:0b"
+    description: MAC for the second VM's VLAN interface (locally administered; must be unique on the VLAN)
+  - name: C04_VM_IMAGE
+    default: quay.io/containerdisks/fedora:latest
+    description: VM container disk (needs NetworkManager, iputils and python3)
+  - name: C04_VM_PASSWORD
+    default: ""
+    description: Password for the VMs' fedora user, for console logins (required; keep it in your git-ignored profile)
+  - name: C04_TEST_IMAGE
+    default: registry.access.redhat.com/ubi9/python-311:latest
+    description: Test pod image (needs python3 and curl)
+stages:
+  - path: stages/10-bridge
+    # Only when C04_NIC is set. With C04_NIC empty, the lab uses the existing
+    # bridge C04_BRIDGE and this stage is skipped by deploy, plan and destroy.
+    when: "${C04_NIC}"
+    wait:
+      - nncp/lab-c04-${C04_BRIDGE} --for=condition=Available
+    explain: |
+      A NodeNetworkConfigurationPolicy created the Linux bridge ${C04_BRIDGE}
+      on ${C04_NIC} and allowed VLAN ${C04_VLAN_ID} on that port. This is the
+      only node change in the lab: nmstate applied it, checked the node could
+      still reach the API server, and would have rolled it back otherwise.
+  - path: stages/20-network
+    explain: |
+      A namespace and two NetworkAttachmentDefinitions of type cnv-bridge,
+      both on bridge ${C04_BRIDGE} with VLAN ${C04_VLAN_ID}. ${C04_NETWORK} is
+      an ordinary VLAN port; ${C04_NETWORK}-isolated sets portIsolation, so
+      ports created from it can't talk to each other, only to the rest of the
+      bridge (the uplink, and so the gateway, and non-isolated ports). Unlike
+      Localnet, the cluster's OVN-Kubernetes is not involved: the node's Linux
+      bridge switches the frames and tags them.
+  - path: stages/30-workloads
+    wait:
+      - pod/client -n ${C04_NAMESPACE} --for=condition=Ready
+      - vm/${C04_VM1_NAME} -n ${C04_NAMESPACE} --for=condition=Ready
+      - vm/${C04_VM2_NAME} -n ${C04_NAMESPACE} --for=condition=Ready
+    explain: |
+      Two VMs joined the VLAN through the isolated network, with
+      ${C04_VM1_IP} and ${C04_VM2_IP} from cloud-init, and each serves a small
+      web page that can also ping or fetch another address for you. A test
+      pod joined through the shared network with ${C04_CLIENT_IP}. Everything
+      keeps its first interface on the cluster network, so the default route
+      stays there. The VMs can take a minute to boot after they report Ready.
